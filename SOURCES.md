@@ -1,0 +1,24 @@
+# 上游来源与集成范围
+
+## OpenReel
+
+[Augani/openreel-video 的固定版本](https://github.com/Augani/openreel-video/tree/a245e661f4a674e490667861df5f06419abb5d37) · MIT，详见 sources/OpenReel/LICENSE。
+
+完整下载快照的 SHA-256 为 b779fb6bd511addfe7e919feffb973cd9c5d8457b617ffcbf7b9f49fca2ed506。仓库下载自 GitHub main 分支归档，提交号与下载时 git ls-remote HEAD 的结果一致。
+
+FlyCut 选取 portable-project.ts 及构建时关联的 TypeScript 源码。可用 npm run build:reel 重建。生成工程时调用 createPortableEdit 和 parsePortableEdit，导入效果参见 reel/README.md。完整 OpenReel 客户端未随应用启动。
+
+## Agentcut
+
+[deifos/Agentcut 的固定版本](https://github.com/deifos/Agentcut/tree/d75d6c2a777d2845322a2967bab977eeab6e1eca) · MIT，详见 sources/Agentcut/LICENSE。
+
+完整下载快照的 SHA-256 为 2781a8b5f3f6a4575e4ec4aba8702e7c0fb4100c91754d601fd4f11946a51fde。提交号与下载时 git ls-remote HEAD 的结果一致。
+
+读取 packages/agentcut/src/studio/reference-measure.ts 的签名收集和分析代码，保留原始算法，使用本地解码入口和镜头统计。可用 npm run build:style 重建。没有启用上游的网络下载、模板音乐库、Remotion 渲染器和编程客户端。
+
+## 模型和运行环境
+
+- [TensorFlow.js](https://github.com/tensorflow/tfjs) 4.22.0，随附 Apache 2.0 及 vendor/net.cjs.LEGAL.txt。推理入口可用 npm run build:model 重建。
+- [MobileNet v1 0.25/224](https://storage.googleapis.com/tfjs-models/tfjs/mobilenet_v1_0.25_224/model.json) 取自 TensorFlow.js 模型存储。保留模型架构和权重，将原始 55 个权重分片按清单顺序合并成 models/weights.bin。仅使用全局平均池化特征。
+- [Node.js](https://nodejs.org/) 与 [FFmpeg](https://ffmpeg.org/) 通过本地进程运行。Windows x64 首次启动时如有缺失，从官方 Node.js 发行目录及 [GyanD 构建](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) 下载。地址、固定版本和 SHA-256 均见 setup/Tools.ps1。压缩包内不分发两者的可执行程序。
+- public 下的九张示例图片由 AI 为本项目生成，三条无声样片由 FFmpeg 使用这些图片制作。

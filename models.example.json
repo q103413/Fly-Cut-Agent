@@ -1,0 +1,11 @@
+{
+  "profiles": [
+    {
+      "id": "model-1",
+      "label": "",
+      "baseUrl": "",
+      "model": "",
+      "apiKey": ""
+    }
+  ]
+}

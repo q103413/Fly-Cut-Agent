@@ -1,2 +1,15 @@
-.metadata
-.recommenders
+node_modules/
+.tools/
+research/
+.env*
+*.log
+.flycut-local/
+.DS_Store
+
+# Private model profiles are stored in the application data directory.
+models.json
+dist/
+*.bundle
+*.key
+web-password
+__pycache__/

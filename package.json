@@ -1,0 +1,18 @@
+{
+  "name": "flycut-local",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/commands.test.mjs tests/full.test.mjs tests/model.test.mjs style/analyze.test.mjs render/render.test.mjs reel/bridge.test.mjs",
+    "build:model": "esbuild vision.mjs --bundle --format=cjs --platform=node --target=node22 --minify --legal-comments=external --outfile=vendor/net.cjs",
+    "build:reel": "esbuild sources/OpenReel/packages/core/src/editing/portable-project.ts --bundle --platform=neutral --format=esm --target=es2022 --outfile=reel/openreel-core.mjs --banner:js=\"/*! OpenReel, Augustus Otu and Contributors (2024-2026), MIT. See OPENREEL-LICENSE */\"",
+    "build:style": "node style/import-agentcut.mjs sources/Agentcut",
+    "build": "npm run build:style && npm run build:reel && npm run build:model"
+  },
+  "dependencies": {
+    "@tensorflow/tfjs": "^4.22.0",
+    "esbuild": "^0.25.12"
+  }
+}

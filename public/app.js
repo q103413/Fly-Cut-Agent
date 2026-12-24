@@ -1,0 +1,647 @@
+'use strict';
+const hosted = document.body.dataset.hosted === 'true';
+const mediaHome = hosted ? '服务器' : '本机';
+if (hosted) {
+  document.querySelector('.avatar').textContent = '香港';
+  document.querySelector('.sub').textContent = '素材将上传至香港服务器，确认剪辑方案后即可合成影片';
+}
+const $ = (id) => document.getElementById(id),
+  dlg = $('modal'),
+  notice = $('notice');
+const icons = {
+  film: 'M3 4h18v16H3z M7 4v16 M17 4v16 M3 9h4 M3 15h4 M17 9h4 M17 15h4 M7 12h10',
+  layers: 'M2 7l10-5 10 5-10 5Z M2 12l10 5 10-5 M2 17l10 5 10-5',
+  grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  fire: 'M13 2Q4 9 5 15a7 7 0 0 0 14 0q0-4-3-8l-2 4q-3-4-1-9ZM11 21q-3-3 1-7 4 4 1 7',
+  upload: 'M12 16V3m-5 5 5-5 5 5 M3 15v5h18v-5',
+  spark: 'M10 3Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 3 M19 2v6M16 5h6',
+  plus: 'M12 4v16M4 12h16',
+  play: 'M6 4v16l14-8Z',
+};
+const icon = (name, size = 18) =>
+  '<svg width="' +
+  size +
+  '" height="' +
+  size +
+  '" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="' +
+  icons[name] +
+  '"/></svg>';
+document
+  .querySelectorAll('[data-i]')
+  .forEach((i) => (i.outerHTML = icon(i.dataset.i, i.closest('h2') ? 23 : 17)));
+const labels = [
+  '旅行大片',
+  '极限运动',
+  '日常记录',
+  '美食探店',
+  '城市夜景',
+  '产品广告',
+  '追浪假期',
+  '极速狂飙',
+  '夏日派对',
+];
+const presets = ['fly', 'spin', 'fade', 'cut'],
+  fxLabels = ['弧线飞入', '旋转入场', '交叉淡化', '直接切换'];
+const esc = (v) =>
+  String(v).replace(
+    /[&<>"']/g,
+    (v) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[v],
+  );
+const wait = (n) => new Promise((r) => setTimeout(r, n));
+const total = (p) => p.clips.reduce((a, c) => a + c.duration, 0).toFixed(2);
+const poster = (id) =>
+  /^p\d$/.test(id) ? id[1] + '.jpg' : /^r\d$/.test(id) ? +id[1] + 6 + '.jpg' : '/thumb/' + id + '.jpg';
+const preview = (c) =>
+  /^p/.test(c.id) || draft.media.find((m) => m.id === c.id)?.type === 'image'
+    ? poster(c.id)
+    : '/api/frame?id=' + c.id + '&t=' + (c.start + c.duration * 0.5).toFixed(3);
+let refs = [],
+  assets = [],
+  ref = null,
+  refUrl = '',
+  tab = 0,
+  indices = [0, 0],
+  draft,
+  historyList = [],
+  jobID,
+  loading = false,
+  undo = [],
+  lastAction = '';
+const show = (html, view = '') => {
+  dlg.className = view;
+  dlg.innerHTML = html;
+  if (!dlg.open) dlg.showModal();
+  dlg.scrollTop = 0;
+};
+function closeBox() {
+  if (!jobID) {
+    dlg.querySelector('video')?.pause();
+    dlg.close();
+  }
+}
+dlg.oncancel = (e) => {
+  if (jobID) e.preventDefault();
+  else dlg.querySelector('video')?.pause();
+};
+const heading = (t) =>
+  '<h2>' + esc(t) + '<button aria-label="关闭" class="right close" onclick="closeBox()">×</button></h2>';
+const msg = (t) => {
+  notice.textContent = t;
+};
+async function api(route, body, file = false) {
+  const r = await fetch(
+    '/api/' + route,
+    body === undefined
+      ? {}
+      : { method: 'POST', headers: { 'X-FlyCut': '1' }, body: file ? body : JSON.stringify(body) },
+  );
+  const data = await r.json();
+  if (!r.ok) throw Error(data.error || '操作失败');
+  return data;
+}
+function drop(id, upload) {
+  const host = $(id);
+  host.ondragover = (e) => {
+    e.preventDefault();
+    host.classList.add('over');
+  };
+  host.ondragleave = () => host.classList.remove('over');
+  host.ondrop = (e) => {
+    e.preventDefault();
+    host.classList.remove('over');
+    loadFiles([...e.dataTransfer.files], upload);
+  };
+}
+function library() {
+  $('count').textContent = assets.length ? assets.length + ' 个素材' : '最多 24 个';
+  $('library').innerHTML = assets.length
+    ? '<div class="list">' +
+      assets
+        .map(
+          (a, i) =>
+            '<div class="row"><img src="' +
+            poster(a.id) +
+            '" alt=""><span title="' +
+            esc(a.name) +
+            '">' +
+            esc(a.name) +
+            '<br><small>' +
+            (a.type === 'image' ? '图片' : a.sourceDuration.toFixed(1) + ' 秒') +
+            ' · ' +
+            a.sourceWidth +
+            ' × ' +
+            a.sourceHeight +
+            '</small></span><button title="移出列表" onclick="assets.splice(' +
+            i +
+            ',1);library()">×</button></div>',
+        )
+        .join('') +
+      '</div><div class="buttons"><button class="primary" onclick="$(\'files\').click()">＋ 继续添加</button><button onclick="assets=[];library()">清空列表</button></div>'
+    : '<div class="drop" id="dropzone"><div class="fan"><img alt="" src="0.jpg"><img alt="" src="1.jpg"><img alt="" src="6.jpg"></div><button class="primary" onclick="$(\'files\').click()">' +
+      icon('plus', 20) +
+      '上传素材</button><p>或将视频和图片拖到这里</p><small>MP4、MOV、WebM、JPG、PNG 等</small></div><button class="demo" onclick="demo()">' +
+      icon('play', 15) +
+      ' 使用示例素材试剪</button>';
+  drop('library', false);
+}
+function demo() {
+  assets = [0, 1, 6, 2, 4, 7, 8].map((n) => ({
+    id: 'p' + n,
+    name: labels[n] + '.jpg',
+    type: 'image',
+    sourceWidth: 500,
+    sourceHeight: 329,
+    sourceDuration: 60,
+  }));
+  assets.unshift({
+    id: 'r1',
+    name: '运动镜头.webm',
+    type: 'video',
+    sourceWidth: 480,
+    sourceHeight: 320,
+    sourceDuration: 5,
+  });
+  library();
+  msg('已添加示例，可更换风格或直接一键剪辑。');
+}
+async function showRefs() {
+  const el = $('savedRefs');
+  if (!el) return;
+  try {
+    refs = await api('refs');
+    if (refs.length)
+      el.innerHTML =
+        '<small>常用参考 · 此工作台</small>' +
+        refs
+          .map(
+            (m, i) =>
+              '<button onclick="reuse(' +
+              i +
+              ')"><img alt="" src="' +
+              poster(m.id) +
+              '"><span>' +
+              esc(m.name) +
+              '</span><small>' +
+              m.uses +
+              ' 次</small></button>',
+          )
+          .join('');
+  } catch {}
+}
+function reuse(i) {
+  URL.revokeObjectURL(refUrl);
+  ref = refs[i];
+  refUrl = '/api/reference?id=' + ref.id;
+  mode(2);
+}
+function mode(n) {
+  tab = n;
+  const el = $('styles');
+  document.querySelectorAll('.tabs button').forEach((b, i) => {
+    b.classList.toggle('on', i === n);
+    b.setAttribute('aria-pressed', i === n);
+  });
+  if (n === 2) {
+    el.innerHTML = ref
+      ? '<video id="refview" controls playsinline src="' +
+        refUrl +
+        '"></video><p>' +
+        esc(ref.name) +
+        ' · ' +
+        ref.sourceDuration.toFixed(1) +
+        ' 秒</p><button onclick="$(\'reference\').click()">更换参考</button><button onclick="URL.revokeObjectURL(refUrl);ref=null;mode(2)">移除</button>'
+      : '<div class="drop"><button class="primary" onclick="$(\'reference\').click()">' +
+        icon('upload') +
+        '上传参考视频</button><p>将喜欢的视频拖到这里</p><small>分析镜头时长和运动节奏，不混入参考画面和声音</small></div>';
+    drop('styles', true);
+    el.insertAdjacentHTML('beforeend', '<div class="saved" id="savedRefs"></div>');
+    showRefs();
+    return;
+  }
+  el.ondrop = null;
+  el.ondragover = null;
+  el.innerHTML =
+    '<div class="grid">' +
+    (n ? labels.slice(6) : labels.slice(0, 6))
+      .map(
+        (s, i) =>
+          '<button class="card ' +
+          (i === indices[n] ? 'on' : '') +
+          '" aria-pressed="' +
+          (i === indices[n]) +
+          '" onclick="indices[' +
+          n +
+          ']=' +
+          i +
+          ';mode(' +
+          n +
+          ')"><img alt="" src="' +
+          (i + n * 6) +
+          '.jpg"><strong>' +
+          s +
+          '</strong></button>',
+      )
+      .join('') +
+    '</div>';
+  if (n)
+    el.innerHTML +=
+      '<div class="with-video"><video controls playsinline muted loop src="r' +
+      indices[1] +
+      '.webm"></video><p><b>' +
+      labels[indices[1] + 6] +
+      '</b><br>内置风格样片 · ' +
+      [8, 5, 5.6][indices[1]] +
+      ' 秒<br><small>参考节奏和画面变化，非实时热榜</small></p></div><div class="saved" id="savedRefs"></div>';
+  if (n) showRefs();
+}
+async function loadFiles(list, isRef) {
+  if (loading || jobID || !list.length) return;
+  if (isRef) list = list.slice(0, 1);
+  if (!isRef && assets.length + list.length > 24) return msg('一次最多 24 个素材，请减少文件。');
+  loading = true;
+  let errors = [];
+  for (const [i, file] of list.entries()) {
+    msg('正在读取 ' + (i + 1) + ' / ' + list.length + ' · ' + file.name);
+    try {
+      if (file.size > 1024 ** 3) throw Error('单文件超过 1 GB');
+      const m = await api('upload?name=' + encodeURIComponent(file.name), file, true);
+      if (isRef) {
+        if (m.type !== 'video') throw Error('参考素材需要是视频');
+        if (refUrl) URL.revokeObjectURL(refUrl);
+        ref = m;
+        refUrl = URL.createObjectURL(file);
+        mode(2);
+      } else {
+        assets.push(m);
+        library();
+      }
+    } catch (e) {
+      errors.push(file.name + ' · ' + e.message);
+    }
+  }
+  loading = false;
+  msg(errors.join(' / ') || '导入完成，素材副本已保存到' + mediaHome + '。');
+}
+for (const id of ['files', 'reference'])
+  $(id).onchange = (e) => {
+    loadFiles([...e.target.files], id === 'reference');
+    e.target.value = '';
+  };
+function help() {
+  show(
+    heading('剪辑指南') +
+      (hosted
+        ? '<p>本工作台由香港服务器处理素材。能登录此工作台的人可以查看、导出和删除全部作品。</p>'
+        : '<p>素材和作品都保存在本机。</p>') +
+      '<p>一般视频请使用 MP4 或 WebM，单文件最多 1 GB、10 分钟。浏览器无法播放的参考片仍可由 FFmpeg 分析。</p><p>预设按场景模板选择镜头。参考模式分析前 60 秒内最多 36 个有效镜头，匹配内容、明暗和运动强度。素材不够长时会缩短成片。</p><p>在方案里可以调整顺序、截取区间和转场。确认后才会渲染 MP4。OpenReel 工程需保留原素材以便重新链接。</p><p>「模型设置」可保存多个兼容 Chat Completions 的模型。每次可在「剪辑模型」中选择。选用外部模型会发送剪辑要求和镜头参数，缩略图需单独勾选。调用失败会标明原因并保留内置方案。</p><p>短指令支持按序号调整镜头，如「删除第2段」「第3段移到开头」「第1段改成2秒」「全部淡入」「静音」。多条以逗号分隔，按修改后的顺序执行。</p><p>移出工作台不会删除已保存的副本。清理缓存会删除本应用保存的全部素材副本，历史 MP4 仍可观看。</p><div class="buttons"><button onclick="purge()">清理素材缓存</button><button class="primary" onclick="closeBox()">知道了</button></div>',
+  );
+}
+async function purge() {
+  if (loading || !confirm('清空全部原素材缓存及分析结果？历史作品将无法直接重新剪辑，已导出的文件不受影响。'))
+    return;
+  await api('clear', {});
+  assets = [];
+  ref = null;
+  draft = null;
+  $('resume').hidden = true;
+  URL.revokeObjectURL(refUrl);
+  library();
+  mode(0);
+  closeBox();
+  msg('素材缓存已清理。');
+}
+function progressView(media, rendering) {
+  show(
+    '<h2>' +
+      icon('spark', 24) +
+      (rendering ? '正在合成影片' : 'AI 正在剪辑') +
+      '<small id="percent" class="right">0%</small></h2><div id="stage">' +
+      media
+        .slice(0, 7)
+        .map(
+          (m, i) =>
+            '<img src="' +
+            poster(m.id) +
+            '" style="animation-delay:-' +
+            i * 0.36 +
+            's;animation-duration:2.7s" alt="">',
+        )
+        .join('') +
+      '</div><div class="strip">' +
+      media.map((m) => '<img data-id="' + m.id + '" alt="" src="' + poster(m.id) + '">').join('') +
+      '</div><p id="tasktext" role="status">准备中</p><progress id="meter" max="1" value="0"></progress><div class="buttons"><button id="canceljob" onclick="cancelJob()">取消任务</button></div>',
+  );
+}
+async function cancelJob() {
+  if (!jobID) return;
+  $('canceljob').disabled = true;
+  $('tasktext').textContent = '停止中…';
+  await api('cancel', { id: jobID }).catch(() => {});
+}
+async function run(action, body) {
+  if (jobID || loading) return;
+  const rendering = action === 'render';
+  jobID = 'starting';
+  msg('');
+  progressView(rendering ? body.clips.map((c) => body.media.find((m) => m.id === c.id)) : assets, rendering);
+  $('canceljob').disabled = true;
+  try {
+    jobID = (await api(action, body)).id;
+    $('canceljob').disabled = false;
+    while (true) {
+      const result = await api('job?id=' + jobID);
+      if (result.error) throw Error(result.error);
+      $('meter').value = result.value;
+      $('percent').textContent = Math.round(result.value * 100) + '%';
+      $('tasktext').textContent = result.label;
+      document
+        .querySelectorAll('.strip img')
+        .forEach((im, i) =>
+          im.classList.toggle('lit', result.focus === im.dataset.id || i < result.value * body.clips?.length),
+        );
+      if (result.done) {
+        await wait(250);
+        jobID = null;
+        if (rendering) {
+          finished(result.result);
+          return;
+        }
+        draft = result.result;
+        undo = [];
+        lastAction = '';
+        edit();
+        return;
+      }
+      await wait(310);
+    }
+  } catch (e) {
+    jobID = null;
+    if (rendering) {
+      lastAction = e.message;
+      edit();
+    } else {
+      closeBox();
+      msg(e.message);
+    }
+  }
+}
+function begin() {
+  if (loading) return msg('请等待素材读取完成');
+  if (!assets.length) {
+    msg('请添加视频或图片，也可以先使用示例素材。');
+    $('files').click();
+    return;
+  }
+  if (tab === 2 && !ref) return msg('请先上传参考视频');
+  run('plan', {
+    ids: assets.map((m) => m.id),
+    mode: tab,
+    ref: ref?.id,
+    choice: indices[tab],
+    ratio: $('ratio').value,
+    limit: +$('lengths').value,
+    effect: presets[$('fx').selectedIndex],
+    assist: selectedAssistant(),
+  });
+}
+function alter(fn, s = '') {
+  const top = dlg.querySelector('.shotlist')?.scrollTop || 0;
+  undo.push(structuredClone(draft));
+  if (undo.length > 30) undo.shift();
+  const y = dlg.scrollTop;
+  fn();
+  lastAction = s;
+  edit();
+  dlg.scrollTop = y;
+  dlg.querySelector('.shotlist').scrollTop = top;
+}
+function setClip(i, k, v) {
+  alter(() => {
+    const c = draft.clips[i];
+    c[k] = v;
+    const m = draft.media.find((m) => m.id === c.id);
+    if (k === 'id') {
+      c.start = 0;
+      c.reason = '手动替换';
+    }
+    if (!Number.isFinite(c.start)) c.start = 0;
+    c.start = Math.max(
+      0,
+      Math.min(Math.floor((m.sourceDuration - 0.12) * 25) / 25, Math.round(c.start * 25) / 25),
+    );
+    c.duration = Math.max(
+      0.12,
+      Math.min(
+        Math.floor((m.sourceDuration - c.start + 0.00001) * 25) / 25,
+        Math.round((c.duration || 0.12) * 25) / 25,
+      ),
+    );
+  });
+}
+function move(i, delta) {
+  alter(() => draft.clips.splice(i + delta, 0, draft.clips.splice(i, 1)[0]));
+}
+function edit() {
+  dlg.querySelector('video')?.pause();
+  const p = draft;
+  const strip =
+    '<div class="strip tracks">' +
+    p.clips
+      .map(
+        (c, i) =>
+          '<button title="查看镜头 ' +
+          (i + 1) +
+          '" onclick="$(\'shot' +
+          i +
+          "').scrollIntoView({block:'center'})\" style=\"flex:" +
+          c.duration +
+          ';background-image:url(' +
+          preview(c) +
+          ')">' +
+          (i + 1) +
+          '</button>',
+      )
+      .join('') +
+    '</div>';
+  show(
+    heading(p.title + ' · 剪辑方案') +
+      planningNotice(p.planning) +
+      '<p>' +
+      esc(p.note) +
+      '。可修改入点、时长和效果，确认后合成。</p>' +
+      strip +
+      '<div class="shotlist">' +
+      p.clips
+        .map((c, i) => {
+          const m = p.media.find((m) => m.id === c.id);
+          return (
+            '<div id="shot' +
+            i +
+            '" class="shot"><img alt="" src="' +
+            preview(c) +
+            '"><div><select aria-label="镜头 ' +
+            (i + 1) +
+            ' 素材" onchange="setClip(' +
+            i +
+            ",'id',this.value)\">" +
+            p.media
+              .map(
+                (a) =>
+                  '<option value="' +
+                  a.id +
+                  '" ' +
+                  (a.id === c.id ? 'selected' : '') +
+                  '>' +
+                  esc(a.name) +
+                  '</option>',
+              )
+              .join('') +
+            '</select><small>' +
+            (i + 1) +
+            ' · ' +
+            esc(c.reason || '已选镜头') +
+            '</small></div>' +
+            '<label>入点 / 秒<input type="number" min="0" step=".04" value="' +
+            c.start +
+            '" ' +
+            (m.type === 'image' ? 'disabled' : '') +
+            ' onchange="setClip(' +
+            i +
+            ",'start',+this.value)\"></label>" +
+            '<label>时长 / 秒<input type="number" step=".04" min=".12" value="' +
+            c.duration +
+            '" onchange="setClip(' +
+            i +
+            ",'duration',+this.value)\"></label>" +
+            '<select aria-label="入场效果" onchange="setClip(' +
+            i +
+            ",'effect',this.value)\">" +
+            presets
+              .map(
+                (v, k) =>
+                  '<option value="' +
+                  v +
+                  '" ' +
+                  (v === c.effect ? 'selected' : '') +
+                  '>' +
+                  fxLabels[k] +
+                  '</option>',
+              )
+              .join('') +
+            '</select><div class="ops">' +
+            '<button ' +
+            (i === 0 ? 'disabled' : '') +
+            ' onclick="move(' +
+            i +
+            ',-1)">前移</button><button ' +
+            (i === p.clips.length - 1 ? 'disabled' : '') +
+            ' onclick="move(' +
+            i +
+            ',1)">后移</button><button ' +
+            (p.clips.length === 1 ? 'disabled' : '') +
+            ' onclick="alter(()=>draft.clips.splice(' +
+            i +
+            ',1))">删除</button></div></div>'
+          );
+        })
+        .join('') +
+      '</div><div class="adjust"><button onclick="alter(()=>draft.clips.forEach(c=>c.duration=Math.max(.16,Math.round(c.duration*20)/25)),\'已缩短各镜头时长\')">加快节奏</button><button onclick="alter(()=>draft.clips.forEach((c,i)=>c.effect=i%3===0?\'fly\':\'cut\'))">减少特效</button><button ' +
+      (p.clips.length >= 60 ? 'disabled' : '') +
+      ' onclick="alter(()=>draft.clips.push({...draft.clips.at(-1)}))">复制末镜</button><button ' +
+      (!undo.length ? 'disabled' : '') +
+      ' onclick="draft=undo.pop();lastAction=\'\';edit()">撤销</button><label><input type="checkbox" ' +
+      (p.muted ? 'checked' : '') +
+      ' onchange="draft.muted=this.checked">静音</label></div>' +
+      '<form class="line command" onsubmit="event.preventDefault();applyCommand()"><input id="request" required maxlength="150" aria-label="本地剪辑短指令" placeholder="本地指令，例如「第2段移到开头，第一段改为旋转」"><button>应用指令</button></form><p class="feedback" role="status">' +
+      esc(lastAction) +
+      '</p><div class="confirm"><b>' +
+      p.clips.length +
+      ' 镜头 · ' +
+      total(p) +
+      ' 秒</b><small>' +
+      p.width +
+      ' × ' +
+      p.height +
+      '</small><button onclick="saveEdit()">下载工程</button><button class="primary" onclick="run(\'render\',draft)">确认并合成</button></div>',
+    'editor',
+  );
+  $('resume').hidden = false;
+}
+async function saveEdit() {
+  try {
+    const data = await api('reel', draft);
+    const el = document.createElement('a');
+    el.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    el.download = 'FlyCut.openreel.json';
+    el.click();
+    setTimeout(() => URL.revokeObjectURL(el.href), 5000);
+  } catch (e) {
+    lastAction = e.message;
+    edit();
+  }
+}
+function finished(w) {
+  show(
+    heading(w.title + ' · 成片') +
+      '<video controls playsinline autoplay muted src="/out/' +
+      w.key +
+      '.mp4"></video><p>' +
+      w.width +
+      ' × ' +
+      w.height +
+      ' · ' +
+      total(w) +
+      ' 秒 · ' +
+      w.clips.length +
+      ' 个镜头</p><div class="buttons"><button onclick="edit()">继续精修</button><a href="/out/' +
+      w.key +
+      '.json?download" download>OpenReel 工程</a><a class="primary" href="/out/' +
+      w.key +
+      '.mp4?download" download>下载 MP4</a></div><p><small>工程文件需搭配原始素材使用。成片已存入「我的作品」。</small></p>',
+  );
+}
+async function works() {
+  if (jobID) return;
+  historyList = await api('works');
+  show(
+    heading('我的作品') +
+      (historyList.length
+        ? historyList
+            .map(
+              (w, i) =>
+                '<div class="row"><video style="width:78px;height:60px" preload="metadata" muted src="/out/' +
+                w.key +
+                '.mp4#t=0.1"></video><span>' +
+                esc(w.title) +
+                '<br><small>' +
+                new Date(w.date).toLocaleDateString() +
+                ' · ' +
+                total(w) +
+                ' 秒</small></span><button onclick="draft=historyList[' +
+                i +
+                '];undo=[];lastAction=\'\';finished(draft)">查看</button><button onclick="removeWork(' +
+                i +
+                ')">删除</button></div>',
+            )
+            .join('')
+        : '<p>这里会保存已合成的影片。使用示例素材，试剪第一条视频。</p><div class="buttons"><button class="primary" onclick="closeBox();demo()">试剪示例</button></div>'),
+  );
+}
+async function removeWork(i) {
+  if (confirm('删除这条成片和工程记录？')) {
+    await api('remove', { key: historyList[i].key });
+    works();
+  }
+}
+library();
+mode(0);
+function applyCommand() {
+  try {
+    const next = changePlan(draft, $('request').value);
+    alter(() => {
+      draft = next;
+    }, '已更新剪辑方案，确认前仍可撤销。');
+  } catch (e) {
+    dlg.querySelector('.feedback').textContent = e.message;
+  }
+}

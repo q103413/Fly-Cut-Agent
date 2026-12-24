@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>飞剪 FlyCut · 智能剪辑工作台</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body data-hosted="false">
+    <header>
+      <b class="logo"
+        ><svg width="37" height="34" viewBox="0 0 40 36">
+          <path fill="#7348ff" d="M1 4Q1 0 5 2L23 15Q27 18 23 21L5 34Q1 36 1 32L8 18Z" />
+          <path fill="#997cff" d="M17 2Q18 0 21 2L38 15Q42 18 38 21L21 34Q18 36 17 34L29 18Z" /></svg
+        >FlyCut</b
+      >
+      <nav>
+        <button class="on" onclick="modal.close();scrollTo(0,0)">剪辑工作台</button
+        ><button onclick="works()">我的作品</button>
+      </nav>
+      <button class="right" onclick="help()">ⓘ 帮助</button><span class="avatar">本地</span>
+    </header>
+    <main>
+      <h1><em>AI</em> 智能剪辑</h1>
+      <p class="sub">上传素材，选择风格，确认镜头后即可合成影片</p>
+      <div class="cols">
+        <section>
+          <h2><i data-i="film"></i>素材库 <small class="right" id="count"></small></h2>
+          <div id="library" style="display: flex; flex-direction: column; flex: 1"></div>
+        </section>
+        <section>
+          <h2><i data-i="layers"></i>剪辑风格</h2>
+          <div class="tabs">
+            <button onclick="mode(0)"><i data-i="grid"></i> 预设场景</button
+            ><button onclick="mode(1)"><i data-i="fire"></i> 热门参考</button
+            ><button onclick="mode(2)"><i data-i="upload"></i> 上传参考</button>
+          </div>
+          <div id="styles"></div>
+        </section>
+      </div>
+      <footer>
+        <div class="model-box">
+          <div class="model-row">
+            <label for="modelSelect">剪辑模型</label>
+            <select id="modelSelect" autocomplete="off">
+              <option value="">内置剪辑</option>
+            </select>
+            <button id="modelSettings" type="button">模型设置</button>
+            <small id="modelInfo" role="status">不调用第三方模型</small>
+          </div>
+          <div id="modelOptions" hidden>
+            <label for="modelPrompt">剪辑要求</label>
+            <textarea
+              id="modelPrompt"
+              rows="2"
+              maxlength="600"
+              placeholder="例如，先用运动感最强的镜头吸引观众，中间快速切换，结尾淡出。"
+            ></textarea>
+            <label class="model-consent"
+              ><input type="checkbox" id="sendFrames" autocomplete="off" /> 附带画面缩略图（最多 12
+              张，需支持图片的模型）</label
+            >
+            <small
+              >只发送剪辑要求和镜头参数。勾选后还会发送部分素材和参考画面。不会向模型发送原视频和音频。</small
+            >
+          </div>
+        </div>
+        <label
+          >画面比例<select id="ratio">
+            <option>16:9</option>
+            <option>9:16</option>
+            <option>1:1</option>
+          </select></label
+        ><label
+          >成片时长<select id="lengths">
+            <option value="0">智能匹配</option>
+            <option value="15">15 秒内</option>
+            <option value="30">30 秒内</option>
+            <option value="60">60 秒内</option>
+          </select></label
+        ><label
+          >转场特效<select id="fx">
+            <option>弧线飞入</option>
+            <option>旋转入场</option>
+            <option>淡入淡出</option>
+            <option>直接切换</option>
+          </select></label
+        ><button class="primary" onclick="begin()"><i data-i="spark"></i>一键 AI 剪辑</button>
+      </footer>
+      <div class="resume"><button hidden id="resume" onclick="edit()">继续编辑上一份方案</button></div>
+      <div id="notice" role="status"></div>
+    </main>
+    <input hidden type="file" multiple accept="video/*,image/*" id="files" /><input
+      hidden
+      type="file"
+      accept="video/*"
+      id="reference"
+    />
+    <dialog id="modal"></dialog>
+    <script src="commands.js"></script>
+    <script src="app.js"></script>
+    <script src="models.js"></script>
+  </body>
+</html>

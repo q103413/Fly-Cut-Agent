@@ -1,0 +1,13 @@
+*
+!package.json
+!server.mjs
+!director.mjs
+!model.mjs
+!health.mjs
+!vendor/
+!models/
+!public/
+!reel/
+!render/
+!style/
+!tests/

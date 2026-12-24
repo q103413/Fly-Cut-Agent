@@ -1,0 +1,308 @@
+// Local H.264 renderer. No shell, web resources, or model-generated filter strings.
+import { spawn } from 'node:child_process';
+import { isAbsolute, join, resolve, dirname } from 'node:path';
+import { mkdtemp, writeFile, rm, stat, rename, mkdir } from 'node:fs/promises';
+
+const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+const ffprobe = process.env.FFPROBE_PATH || 'ffprobe';
+const formats =
+  'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,flv,asf,gif,apng,png_pipe,jpeg_pipe,webp_pipe,hevc,image2,mjpeg,bmp_pipe,tiff_pipe,avif,ogg,m4v,h264,mxf';
+const localInput = ['-protocol_whitelist', 'file', '-format_whitelist', formats];
+const quiet = ['-v', 'error', '-nostdin', '-y', '-progress', 'pipe:1', '-nostats'];
+const rate = 48000;
+
+function run(cmd, args, cwd, report, signal) {
+  return new Promise((resolve, reject) => {
+    const job = spawn(cmd, args.map(String), {
+      cwd,
+      windowsHide: true,
+      signal,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '',
+      stderr = '',
+      failure;
+    // Wait for stdio/file handles to close before cleaning temporary files on Windows.
+    job.on('error', (err) => {
+      failure = err;
+    });
+    job.stderr.on('data', (b) => {
+      stderr = (stderr + b).slice(-2500);
+    });
+    job.stdout.on('data', (b) => {
+      stdout += b;
+      if (!report) return;
+      const parts = stdout.split(/\r?\n/);
+      stdout = parts.pop();
+      for (const line of parts) {
+        const value = /^out_time_us=(\d+)$/.exec(line);
+        if (value) report(Number(value[1]) / 1e6);
+      }
+    });
+    job.on('close', (code) => {
+      if (failure) reject(failure);
+      else if (code !== 0) reject(new Error(stderr.trim() || cmd + ' failed (' + code + ')'));
+      else resolve(stdout);
+    });
+  });
+}
+
+function filters(clip, index, frames, plan, audio, hasAudio, samples, keepLast) {
+  const { width: w, height: h, fps } = plan;
+  const g = [];
+  const fx = clip.effect || 'cut';
+  const transition = Math.max(1, Math.round(Math.min(0.48 * fps, frames * 0.48)));
+  const active = fx !== 'cut' && frames > 2;
+  // Crop first so ultra-wide photos do not allocate a huge off-screen intermediate.
+  const cover =
+    "crop=w='min(iw,ih*" +
+    w +
+    '/' +
+    h +
+    ")':h='min(ih,iw*" +
+    h +
+    '/' +
+    w +
+    ")',scale=" +
+    w +
+    ':' +
+    h +
+    ':flags=bicubic:out_range=tv:out_color_matrix=bt709,setsar=1,format=yuv420p';
+  // Clamp each segment to an exact frame count, including VFR footage and short source tails.
+  const normalize =
+    clip.type === 'image'
+      ? 'trim=end_frame=1,' + cover + ',settb=1/' + fps + ',setpts=0'
+      : 'setpts=PTS-STARTPTS,fps=' + fps + ':start_time=0:eof_action=pass,' + cover;
+  g.push(
+    '[0:v:0]' +
+      normalize +
+      ',tpad=stop_mode=clone:stop=' +
+      frames +
+      ',trim=end_frame=' +
+      frames +
+      ',settb=1/' +
+      fps +
+      ',setpts=N[clip]',
+  );
+  let out = 'clip';
+  if (active) {
+    let front = 'clip';
+    const hold = ',tpad=stop_mode=clone:stop=' + (frames - 1) + ',settb=1/' + fps + ',setpts=N[back]';
+    if (index === 0) {
+      g.push('[clip]split[front][first]');
+      // A softly defocused backdrop avoids an empty opening frame.
+      g.push(
+        '[first]trim=end_frame=1,scale=160:90,boxblur=4:2,scale=' +
+          w +
+          ':' +
+          h +
+          ',setsar=1,eq=brightness=-0.12' +
+          hold,
+      );
+      front = 'front';
+    } else {
+      g.push('[1:v:0]format=yuv420p,setsar=1,trim=end_frame=1' + hold);
+    }
+    const sign = index % 2 ? 1 : -1;
+    const p = 'min(1,t*' + fps + '/' + transition + ')';
+    const ease = 'pow(1-(' + p + '),2)';
+    const offsets =
+      fx === 'fly' ? "x='" + sign * 1.04 + '*W*' + ease + "':y='0.16*H*sin(PI*" + p + ")':" : '';
+    const radians = (sign * (fx === 'spin' ? 160 : 12) * Math.PI) / 180;
+    const motion =
+      fx === 'fade'
+        ? 'fade=t=in:n=' + transition + ':alpha=1'
+        : "rotate=a='" + radians + '*' + ease + "':c=none:enable='lt(t," + transition / fps + ")'";
+    g.push('[' + front + ']format=yuva420p,' + motion + '[layer]');
+    g.push('[back][layer]overlay=' + offsets + 'shortest=1:format=yuv420[mix]');
+    out = 'mix';
+  }
+  if (keepLast) {
+    g.push('[' + out + ']split[output][capture]');
+    g.push('[capture]trim=start_frame=' + (frames - 1) + ',setpts=PTS-STARTPTS[still]');
+  } else g.push('[' + out + ']null[output]');
+  if (audio) {
+    // Keep silence for missing tracks; encode AAC once, avoiding per-cut AAC delay.
+    const src = hasAudio
+      ? '[0:a:0]aresample=' +
+        rate +
+        ':async=1:first_pts=0,aformat=sample_fmts=s16:channel_layouts=stereo,apad'
+      : 'anullsrc=r=' + rate + ':cl=stereo';
+    const ramp = Math.min(192, Math.floor(samples / 4));
+    g.push(
+      src +
+        ',atrim=end_sample=' +
+        samples +
+        ',asetpts=N/SR/TB,afade=t=in:ns=' +
+        ramp +
+        ',afade=t=out:ss=' +
+        (samples - ramp) +
+        ':ns=' +
+        ramp +
+        '[sound]',
+    );
+  }
+  return g.join(';');
+}
+
+/**
+ * Render a plan's clips sequentially. start is the source in-point, in seconds.
+ * The optional fourth argument accepts an AbortSignal for user cancellation.
+ */
+export async function render(plan, outputPath, onProgress = () => {}, signal) {
+  const { width, height, fps, clips } = plan;
+  if (
+    ![width, height].every((d) => Number.isInteger(d) && d >= 16 && d <= 4096 && d % 2 === 0) ||
+    !Number.isFinite(fps) ||
+    fps < 1 ||
+    fps > 120 ||
+    !Array.isArray(clips) ||
+    !clips.length
+  ) {
+    throw new Error('请检查画面尺寸、帧率及镜头列表');
+  }
+  let duration = 0,
+    totalFrames = 0;
+  const spans = clips.map((c) => {
+    if (
+      !isAbsolute(c.path) ||
+      !Number.isFinite(c.start) ||
+      c.start < 0 ||
+      !Number.isFinite(c.duration) ||
+      c.duration <= 0 ||
+      c.duration > 86400 ||
+      !['image', 'video'].includes(c.type) ||
+      !['cut', 'fly', 'fade', 'spin'].includes(c.effect || 'cut')
+    ) {
+      throw new Error('镜头参数无效');
+    }
+    duration += c.duration;
+    const startFrame = totalFrames;
+    totalFrames = Math.max(startFrame + 1, Math.round(duration * fps));
+    const frames = totalFrames - startFrame;
+    const samples = Math.round((totalFrames * rate) / fps) - Math.round((startFrame * rate) / fps);
+    return { frames, samples, startFrame };
+  });
+  const output = resolve(outputPath);
+  await mkdir(dirname(output), { recursive: true });
+  const dir = await mkdtemp(join(dirname(output), '.render-'));
+  let lastProgress = -1;
+  const progress = (n) => {
+    if (n > lastProgress) {
+      lastProgress = n;
+      onProgress(n);
+    }
+  };
+  try {
+    progress(0);
+    const audioSources = new Set(),
+      seen = new Set();
+    for (const c of clips) {
+      if (seen.has(c.path)) continue;
+      if (!(await stat(c.path)).isFile() || resolve(c.path) === output) throw new Error('素材路径无效');
+      if (!plan.muted && c.type === 'video') {
+        const track = await run(
+          ffprobe,
+          [
+            '-v',
+            'error',
+            ...localInput,
+            '-select_streams',
+            'a:0',
+            '-show_entries',
+            'stream=index',
+            '-of',
+            'csv=p=0',
+            c.path,
+          ],
+          dir,
+          null,
+          signal,
+        );
+        if (track.trim()) audioSources.add(c.path);
+      }
+      seen.add(c.path);
+    }
+    const audio = audioSources.size > 0;
+    const list = [];
+    for (let i = 0; i < clips.length; i++) {
+      const clip = clips[i];
+      const { frames, samples, startFrame } = spans[i];
+      const seconds = frames / fps;
+      const keepLast =
+        i + 1 < clips.length && (clips[i + 1].effect || 'cut') !== 'cut' && spans[i + 1].frames > 2;
+      const graph = filters(clip, i, frames, plan, audio, audioSources.has(clip.path), samples, keepLast);
+      const args = [
+        ...quiet,
+        '-abort_on',
+        'empty_output_stream',
+        '-filter_complex_threads',
+        3,
+        '-threads',
+        2,
+        ...localInput,
+      ];
+      if (clip.type === 'video') args.push('-ss', clip.start.toFixed(6), '-t', (seconds + 0.1).toFixed(6));
+      args.push('-i', clip.path);
+      const backdrop = i && (clip.effect || 'cut') !== 'cut' && frames > 2 ? 'end' + (i - 1) + '.bmp' : '';
+      if (backdrop) args.push('-framerate', fps, '-i', backdrop);
+      args.push('-filter_complex', graph, '-map', '[output]');
+      if (audio) args.push('-map', '[sound]', '-c:a', 'pcm_s16le', '-ar', rate);
+      const file = 'part' + i + '.mov';
+      args.push(
+        '-c:v',
+        'libx264',
+        '-threads',
+        4,
+        '-pix_fmt',
+        'yuv420p',
+        '-color_range',
+        'tv',
+        '-colorspace',
+        'bt709',
+        '-color_primaries',
+        'bt709',
+        '-color_trc',
+        'bt709',
+        '-preset',
+        'veryfast',
+        '-crf',
+        19,
+        '-bf',
+        0,
+        '-r',
+        fps,
+        '-movie_timescale',
+        rate,
+        file,
+      );
+      if (keepLast) args.push('-map', '[still]', '-frames:v', 1, '-update', 1, 'end' + i + '.bmp');
+      const tick = (t) => progress((0.96 * (startFrame + Math.min(t * fps, frames))) / totalFrames);
+      await run(ffmpeg, args, dir, tick, signal);
+      if (backdrop) await rm(join(dir, backdrop));
+      tick(seconds);
+      list.push("file '" + file + "'", 'duration ' + seconds.toFixed(9));
+    }
+    await writeFile(join(dir, 'segments.ffconcat'), list.join('\n') + '\n');
+    const mux = [
+      ...quiet,
+      '-f',
+      'concat',
+      '-safe',
+      1,
+      '-i',
+      'segments.ffconcat',
+      '-map',
+      '0:v:0',
+      '-c:v',
+      'copy',
+    ];
+    if (audio) mux.push('-map', '0:a:0', '-c:a', 'aac', '-b:a', '192k');
+    mux.push('-movflags', '+faststart', 'final.mp4');
+    await run(ffmpeg, mux, dir, (t) => progress(0.96 + 0.035 * Math.min(1, (t * fps) / totalFrames)), signal);
+    await rename(join(dir, 'final.mp4'), output);
+    progress(1);
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 2 });
+  }
+}

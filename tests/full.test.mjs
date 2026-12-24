@@ -1,0 +1,136 @@
+import test from 'node:test';
+import { strict as assert } from 'node:assert';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import { parsePortableEdit } from '../reel/openreel-core.mjs';
+
+test(
+  'Local HTTP: upload, plan all styles, change cuts, export, reopen and clear',
+  { timeout: 180000 },
+  async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'FlyCut 测试 '));
+    const p = spawn(process.execPath, ['server.mjs'], {
+      env: { ...process.env, PORT: '0', FLYCUT_DATA: dir },
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    t.after(async () => {
+      if (p.exitCode === null) {
+        p.kill();
+        await once(p, 'close');
+      }
+      await rm(dir, { recursive: true, force: true });
+    });
+    const url = await new Promise((resolve, reject) => {
+      p.on('exit', () => reject(new Error('启动失败')));
+      p.stdout.on('data', (s) => {
+        const m = s.toString().match(/http:\/\/127.0.0.1:\d+/);
+        if (m) resolve(m[0]);
+      });
+    });
+    async function api(path, o) {
+      const r = await fetch(
+        url + '/api/' + path,
+        o
+          ? { method: 'POST', headers: { 'X-FlyCut': '1' }, body: Buffer.isBuffer(o) ? o : JSON.stringify(o) }
+          : {},
+      );
+      const info = await r.json();
+      if (info.error) throw Error(info.error);
+      return info;
+    }
+    async function run(path, b) {
+      const { id } = await api(path, b);
+      for (let i = 0; i < 1200; i++) {
+        const r = await api('job?id=' + id);
+        if (r.done) return r.result;
+        await delay(100);
+      }
+      throw Error('超时');
+    }
+    assert.equal((await fetch(url + '/')).status, 200);
+    assert.equal((await fetch(url + '/api/plan', { method: 'POST', body: '{}' })).status, 400);
+    assert.equal(
+      (await fetch(url + '/api/works', { headers: { Origin: 'https://example.org' } })).status,
+      400,
+    );
+    const upload = async (file) =>
+      api('upload?name=' + encodeURIComponent('镜头 ' + file), await readFile('public/' + file));
+    await assert.rejects(api('upload?name=fake.mp4', Buffer.from('invalid file')));
+    const a = await upload('r1.webm'),
+      b = await upload('0.jpg'),
+      c = await upload('6.jpg'),
+      d = await upload('4.jpg'),
+      r = await upload('r0.webm');
+    assert.equal(b.type, 'image');
+    assert.equal(a.type, 'video');
+    const conf = {
+      ids: [a.id, b.id, c.id, d.id],
+      mode: 0,
+      choice: 0,
+      ratio: '9:16',
+      limit: 15,
+      effect: 'fly',
+    };
+    const preset = await run('plan', conf);
+    assert.equal(preset.width, 720);
+    assert(preset.clips.length > 0);
+    const hot = await run('plan', { ...conf, mode: 1 });
+    const own = await run('plan', { ...conf, mode: 2, ref: r.id });
+    assert.deepEqual(hot.clips, own.clips);
+    assert.equal(own.clips.length, 4);
+    assert(own.clips.every((c) => c.id !== r.id));
+    assert.equal(own.clips[0].id, c.id);
+    assert.equal(own.clips[1].id, b.id);
+    const refs = await api('refs');
+    assert.equal(refs[0].id, r.id);
+    assert.equal(refs[0].uses, 1);
+    const videoResponse = await fetch(url + '/api/reference?id=' + r.id, { headers: { Range: 'bytes=0-5' } });
+    assert.equal(videoResponse.status, 206);
+    const thumb1 = await (await fetch(url + '/api/frame?id=' + a.id + '&t=0.35')).arrayBuffer();
+    const thumb2 = await (await fetch(url + '/api/frame?id=' + a.id + '&t=1.0')).arrayBuffer();
+    assert(thumb1.byteLength > 256);
+    assert.notDeepEqual(thumb1, thumb2);
+    const plan = {
+      ...own,
+      clips: own.clips.map((c, i) => ({ ...c, effect: ['fly', 'spin', 'cut', 'fade'][i] })),
+    };
+    await assert.rejects(api('reel', { ...plan, clips: [{ ...plan.clips[0], duration: 110 }] }));
+    const out = await run('render', plan);
+    const video = url + '/out/' + out.key + '.mp4';
+    assert.equal((await fetch(video, { headers: { Range: 'bytes=0-23' } })).status, 206);
+    const mp4 = Buffer.from(await (await fetch(video)).arrayBuffer());
+    const portable = await (await fetch(url + '/out/' + out.key + '.json')).text();
+    const edit = parsePortableEdit(portable);
+    const file = join(dir, '测试.mp4');
+    await writeFile(file, mp4);
+    const stream = JSON.parse(
+      execFileSync(process.env.FFPROBE_PATH || 'ffprobe', [
+        '-v',
+        'error',
+        '-select_streams',
+        'v:0',
+        '-show_entries',
+        'stream=width,height,nb_frames,codec_name,duration',
+        '-of',
+        'json',
+        file,
+      ]),
+    ).streams[0];
+    assert.equal(stream.width, 720);
+    assert.equal(stream.height, 1280);
+    assert.equal(stream.codec_name, 'h264');
+    assert.equal(+stream.nb_frames, Math.round(plan.clips.reduce((s, c) => s + c.duration, 0) * 25));
+    console.log('MP4', stream, 'OpenReel', edit.version);
+    if (process.env.FLYCUT_TEST_EXPORT) await writeFile(process.env.FLYCUT_TEST_EXPORT, mp4);
+    assert.equal((await api('works')).length, 1);
+    await api('clear', {});
+    assert.equal((await api('refs')).length, 0);
+    assert.equal((await api('works')).length, 1);
+    await api('remove', { key: out.key });
+    assert.equal((await api('works')).length, 0);
+  },
+);
