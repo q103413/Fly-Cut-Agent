@@ -223,7 +223,7 @@ while read -r rank name;do
   docker stop -t -1 "$id" >/dev/null
 done <order
 echo '[5/6] 启动 HTTPS 网关并申请或复用 IP 证书。'
-docker run -d "${common[@]}" --name "$newedge" --cap-add NET_BIND_SERVICE \
+docker run -d "${common[@]}" --name "$newedge" --user 1000:1000 \
   -v "$state/Caddyfile:/etc/caddy/Caddyfile:ro,z" -v "$base/certificates:/data:rw,z" \
   --tmpfs /config:rw,nosuid,nodev,size=16m,mode=1777 \
   -p 80:8080/tcp -p 443:8443/tcp --entrypoint /usr/bin/caddy "$caddy" run --config /etc/caddy/Caddyfile --adapter caddyfile >newedge.id
