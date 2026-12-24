@@ -57,6 +57,7 @@ function modelDialog(id = '') {
   const p = modelProfiles.find((x) => x.id === id && !x.managed);
   show(
     heading(pageEngine ? '模型设置 · 仅本次使用' : '模型设置') +
+      (hosted && location.protocol === 'http:' ? '<p class="model-warning">当前为 HTTP 明文连接，请勿在此页面输入 API 密钥。</p>' : '') +
       '<div class="profile-settings">' +
       '<label>管理模型<select id="profilePicker"><option value="">＋ 新增模型</option></select></label>' +
       '<label>显示名称（选填）<input id="profileLabel" maxlength="60" placeholder="例如，电商短片"></label>' +

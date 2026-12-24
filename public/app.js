@@ -13,15 +13,24 @@ if (pageEngine) {
   }
 }
 if (hosted) {
-  document.querySelector('.avatar').textContent = '香港';
-  document.querySelector('.sub').textContent = location.protocol === 'http:'
-    ? '香港共享工作台 · HTTP 明文传输，请勿上传敏感素材或填写私密密钥'
-    : '素材和作品保存在香港服务器，登录此工作台的用户共享作品';
+  document.querySelector('.avatar').textContent = '香港服务器';
+  document.querySelector('.sub').textContent = '上传素材，选择喜欢的风格，一键生成可编辑的短片';
+  document.querySelector('.transport').hidden = location.protocol !== 'http:';
 }
 const $ = (id) => document.getElementById(id),
   dlg = $('modal'),
   notice = $('notice');
 const icons = {
+  workspace: 'M3 5q0-2 2-2h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2Z M3 15h18 M9 15v6 M10 7l4 2-4 2Z',
+  folder: 'M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10q0 2-2 2H4q-2 0-2-2Z M2 10h20',
+  info: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M12 11v5 M12 7v.5',
+  help: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M9 9a3 3 0 1 1 4 2.8Q12 12.4 12 14 M12 17v.2',
+  cpu: 'M5 5h14v14H5z M9 9h6v6H9z M9 2v3 M15 2v3 M9 19v3 M15 19v3 M2 9h3 M2 15h3 M19 9h3 M19 15h3',
+  settings: 'M3 7h3m4 0h11M3 17h10m4 0h4 M10 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0',
+  frame: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z M6 10V8h3 M15 16h3v-2',
+  clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M12 6v6l4 2',
+  motion: 'M3 5l10 7-10 7z M12 5l10 7-10 7',
+  sliders: 'M4 17v-3 M9 20V6 M14 17V3 M19 20V9',
   film: 'M3 4h18v16H3z M7 4v16 M17 4v16 M3 9h4 M3 15h4 M17 9h4 M17 15h4 M7 12h10',
   layers: 'M2 7l10-5 10 5-10 5Z M2 12l10 5 10-5 M2 17l10 5 10-5',
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -42,6 +51,17 @@ const icon = (name, size = 18) =>
 document
   .querySelectorAll('[data-i]')
   .forEach((i) => (i.outerHTML = icon(i.dataset.i, i.closest('h2') ? 23 : 17)));
+// A static bundle of Bézier curves scales with the width of the workspace.
+for (let i = 0; i < 43; i++) {
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  const t = i / 42;
+  line.setAttribute('d', 'M0 ' + (32 + 118*t) + ' C230 ' + (244 - 176*t) +
+    ' 295 ' + (-90 + t*236) + ' 490 ' + (85 + 36*t) + ' S745 ' + (-28 + 236*t) +
+    ' 950 ' + (62 - 150*t));
+  line.setAttribute('opacity', 0.12 + 0.5*Math.pow(Math.cos(3.14*t), 4));
+  line.setAttribute('stroke-width', i % 11 === 0 ? 1.35 : 0.7);
+  $('filaments').append(line);
+}
 const labels = [
   '旅行大片',
   '极限运动',
@@ -105,15 +125,17 @@ const heading = (t) =>
 const msg = (t) => {
   notice.textContent = t;
 };
-async function api(route, body, file = false) {
+async function api(route, body) {
   if (pageEngine) return pageEngine.run(route, body);
   const r = await fetch(
     '/api/' + route,
     body === undefined
       ? {}
-      : { method: 'POST', headers: { 'X-FlyCut': '1' }, body: file ? body : JSON.stringify(body) },
+      : { method: 'POST', headers: { 'X-FlyCut': '1' }, body: JSON.stringify(body) },
   );
-  const data = await r.json();
+  if (r.status === 401) throw Error('登录已失效，请刷新后重新登录。');
+  if (r.status === 413) throw Error('上传文件过大，单个素材最大为 1 GB。');
+  const data = await r.json().catch(() => { throw Error('服务器未能处理请求，请稍后重试。'); });
   if (!r.ok) throw Error(data.error || '操作失败');
   return data;
 }
@@ -168,12 +190,12 @@ function library() {
         .join('') +
       '</div><div class="buttons"><button class="primary" onclick="$(\'files\').click()">＋ 继续添加</button><button onclick="assets=[];library()">清空列表</button></div>'
     : '<div class="drop" id="dropzone"><div class="fan"><img alt="" src="' +
-      poster('p0') +
+      poster('p7') +
       '"><img alt="" src="' +
-      poster('p1') +
+      poster('p8') +
       '"><img alt="" src="' +
       poster('p6') +
-      '"></div><button class="primary" onclick="$(\'files\').click()">' +
+      '"><span class="play-mark">' + icon('play', 17) + '</span></div><button class="primary" onclick="$(\'files\').click()">' +
       icon('plus', 20) +
       (pageEngine ? '选择本地素材' : '上传素材') +
       '</button><p>或将视频和图片拖到这里</p><small>' +
@@ -181,6 +203,10 @@ function library() {
       '</small></div><button class="demo" onclick="demo()">' +
       icon('play', 15) +
       ' 使用示例素材试剪</button>';
+  const zone = $('dropzone');
+  if (zone) zone.onclick = (e) => {
+    if (!e.target.closest('button')) $('files').click();
+  };
   drop('library', false);
 }
 function demo() {
@@ -301,17 +327,54 @@ function mode(n) {
       ' 秒<br><small>参考节奏和画面变化，非实时热榜</small></p></div><div class="saved" id="savedRefs"></div>';
   if (n) showRefs();
 }
+// The upload meter follows actual transmitted bytes, including multiple files.
+function sendMedia(file, signal, update) {
+  const route = 'upload?name=' + encodeURIComponent(file.name);
+  if (pageEngine) return api(route, file);
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('POST', '/api/' + route);
+    request.setRequestHeader('X-FlyCut', '1');
+    request.responseType = 'json';
+    request.upload.onprogress = (e) => update(e.loaded);
+    request.onload = () => {
+      if (request.status === 200 && request.response?.id) return resolve(request.response);
+      const fallback = request.status === 413 ? '单个素材最大为 1 GB' : '导入失败，请检查网络与登录状态';
+      reject(Error(request.response?.error || fallback));
+    };
+    request.onerror = () => reject(Error('连接中断，请检查网络后重试'));
+    request.onabort = () => reject(Error('已取消导入'));
+    const abort = () => request.abort();
+    signal.addEventListener('abort', abort, { once: true });
+    request.onloadend = () => signal.removeEventListener('abort', abort);
+    request.send(file);
+  });
+}
 async function loadFiles(list, isRef) {
   if (loading || jobID || !list.length) return;
   if (isRef) list = list.slice(0, 1);
   if (!isRef && assets.length + list.length > 24) return msg('一次最多 24 个素材，请减少文件。');
   loading = true;
-  let errors = [];
+  const errors = [], controller = new AbortController();
+  const size = list.reduce((n, f) => n + f.size, 0) || 1;
+  let sent = 0;
+  msg('');
+  $('ingest').hidden = false;
+  $('stopUpload').onclick = () => controller.abort();
+  $('library').inert = true;
   for (const [i, file] of list.entries()) {
-    msg('正在读取 ' + (i + 1) + ' / ' + list.length + ' · ' + file.name);
+    if (controller.signal.aborted) break;
+    const update = (bytes) => {
+      $('ingestProgress').value = (sent + bytes) / size;
+      const status = pageEngine || bytes === file.size ? '正在读取' : '上传 ' + Math.floor(bytes * 100 / file.size) + '%';
+      $('ingestName').textContent = status + ' · ' + (i + 1) + '/' + list.length + ' · ' + file.name;
+    };
+    update(0);
     try {
       if (file.size > 1024 ** 3) throw Error('单文件超过 1 GB');
-      const m = await api('upload?name=' + encodeURIComponent(file.name), file, true);
+      if (!file.size) throw Error('文件为空');
+      if (isRef && file.type.startsWith('image/')) throw Error('请将图片放入左侧素材库');
+      const m = await sendMedia(file, controller.signal, update);
       if (isRef) {
         if (m.type !== 'video') throw Error('参考素材需要是视频');
         if (refUrl) URL.revokeObjectURL(refUrl);
@@ -323,10 +386,15 @@ async function loadFiles(list, isRef) {
         library();
       }
     } catch (e) {
-      errors.push(file.name + ' · ' + e.message);
+      if (!controller.signal.aborted) errors.push(file.name + ' · ' + e.message);
     }
+    sent += file.size;
   }
+  $('ingest').hidden = true;
+  $('library').inert = false;
+  $('stopUpload').onclick = null;
   loading = false;
+  if (controller.signal.aborted) errors.push('已停止导入，已完成的素材仍会保留。');
   msg(
     errors.join(' / ') ||
       (pageEngine ? '已在本页面读取素材，未上传原文件。' : '导入完成，素材副本已保存到' + mediaHome + '。'),

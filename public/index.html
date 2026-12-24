@@ -3,30 +3,58 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#090a0f" />
     <title>飞剪 FlyCut · 智能剪辑工作台</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body data-hosted="false">
     <header>
-      <b class="logo"
-        ><svg width="37" height="34" viewBox="0 0 40 36">
-          <path fill="#7348ff" d="M1 4Q1 0 5 2L23 15Q27 18 23 21L5 34Q1 36 1 32L8 18Z" />
-          <path fill="#997cff" d="M17 2Q18 0 21 2L38 15Q42 18 38 21L21 34Q18 36 17 34L29 18Z" /></svg
-        >FlyCut</b
-      >
-      <nav>
-        <button class="on" onclick="modal.close();scrollTo(0,0)">剪辑工作台</button
-        ><button onclick="works()">我的作品</button>
-      </nav>
-      <button class="right" onclick="help()">ⓘ 帮助</button><span class="avatar">本地</span>
+      <div class="topbar">
+        <b class="logo">
+          <svg width="38" height="34" viewBox="0 0 40 36" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="mark" x1="0" x2="1" y1="0" y2="1">
+                <stop stop-color="#8affed"/><stop offset="1" stop-color="#28e6bb"/>
+              </linearGradient>
+            </defs>
+            <path fill="url(#mark)" d="M1 4Q1 0 5 2L23 15Q27 18 23 21L5 34Q1 36 1 32L8 18Z" />
+            <path fill="#9880ff" d="M17 2Q18 0 21 2L38 15Q42 18 38 21L21 34Q18 36 17 34L29 18Z" />
+          </svg>FlyCut
+        </b>
+        <nav aria-label="主导航">
+          <button class="on" onclick="modal.close();scrollTo(0,0)"><i data-i="workspace"></i>剪辑工作台</button>
+          <button onclick="works()"><i data-i="folder"></i>我的作品</button>
+        </nav>
+        <button class="right help" aria-label="帮助" onclick="help()"><i data-i="help"></i><span>帮助</span></button>
+        <span class="avatar">本地运行</span>
+      </div>
     </header>
     <main>
-      <h1><em>AI</em> 智能剪辑</h1>
-      <p class="sub">添加素材，选一种风格，生成可以逐镜调整的短片</p>
+      <div class="hero">
+        <svg class="ribbons" viewBox="0 0 950 164" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="trail">
+              <stop stop-color="#7265ff" stop-opacity="0"/>
+              <stop offset=".34" stop-color="#9461ff"/>
+              <stop offset=".62" stop-color="#657eff"/>
+              <stop offset=".84" stop-color="#41eddf"/>
+              <stop offset="1" stop-color="#34ffb2" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          <g id="filaments" stroke="url(#trail)" fill="none"></g>
+        </svg>
+        <h1><em>AI</em> 智能剪辑</h1>
+        <p class="sub">上传素材，选择喜欢的风格，一键生成可编辑的短片</p>
+      </div>
+      <div class="ingest" id="ingest" hidden>
+        <span id="ingestName" role="status"></span>
+        <progress id="ingestProgress" max="1" value="0" aria-label="素材导入进度"></progress>
+        <button id="stopUpload" type="button">取消导入</button>
+      </div>
       <div class="cols">
         <section>
           <h2><i data-i="film"></i>素材库 <small class="right" id="count"></small></h2>
-          <div id="library" style="display: flex; flex-direction: column; flex: 1"></div>
+          <div id="library"></div>
         </section>
         <section>
           <h2><i data-i="layers"></i>剪辑风格</h2>
@@ -41,11 +69,11 @@
       <footer>
         <div class="model-box">
           <div class="model-row">
-            <label for="modelSelect">剪辑模型</label>
+            <label for="modelSelect"><i data-i="cpu"></i>剪辑模型</label>
             <select id="modelSelect" autocomplete="off">
               <option value="">内置剪辑</option>
             </select>
-            <button id="modelSettings" type="button">模型设置</button>
+            <button id="modelSettings" type="button"><i data-i="settings"></i>模型设置</button>
             <small id="modelInfo" role="status">不调用第三方模型</small>
           </div>
           <div id="modelOptions" hidden>
@@ -66,21 +94,21 @@
           </div>
         </div>
         <label
-          >画面比例<select id="ratio">
+          ><span><i data-i="frame"></i>画面比例</span><select id="ratio">
             <option>16:9</option>
             <option>9:16</option>
             <option>1:1</option>
             <option>4:5</option>
           </select></label
         ><label
-          >成片时长<select id="lengths">
+          ><span><i data-i="clock"></i>成片时长</span><select id="lengths">
             <option value="0">智能匹配</option>
             <option value="15">15 秒内</option>
             <option value="30">30 秒内</option>
             <option value="60">60 秒内</option>
           </select></label
         ><label
-          >转场特效<select id="fx">
+          ><span><i data-i="motion"></i>转场特效</span><select id="fx">
             <option value="fly">弧线飞入</option>
             <option value="spin">旋转入场</option>
             <option value="fade">交叉淡化</option>
@@ -90,18 +118,19 @@
             <option value="match" id="matchFx" disabled hidden>跟随参考</option>
           </select></label
         ><label
-          >特效强度<select id="intensity">
+          ><span><i data-i="sliders"></i>特效强度</span><select id="intensity">
             <option value="soft">轻柔</option>
             <option value="normal" selected>标准</option>
             <option value="bold">强烈</option>
           </select></label
         ><label
-          >执行方式<select id="execution">
+          ><span><i data-i="play"></i>执行方式</span><select id="execution">
             <option value="review">先看方案</option>
             <option value="auto">自动合成</option>
           </select></label
         ><button class="primary" onclick="begin()"><i data-i="spark"></i>一键 AI 剪辑</button>
       </footer>
+      <p class="transport" hidden><i data-i="info"></i>HTTP 明文传输，请勿上传敏感素材或输入私密密钥</p>
       <div class="resume"><button hidden id="resume" onclick="edit()">继续编辑上一份方案</button></div>
       <div id="notice" role="status"></div>
     </main>
