@@ -17,6 +17,17 @@ done
 docker info >/dev/null || die '请检查本机 Docker Engine'
 [[ $(docker info -f '{{.OSType}}') == linux ]] || die '需要 Linux 容器'
 browser=0
+scheme=https
+port=443
+template="$src/ops/Caddyfile.in"
+edge_ports=(-p 80:8080/tcp -p 443:8443/tcp)
+if [[ -e $src/ops/http-only ]]; then
+  [[ ! -f $src/app/flycut ]] || die '远程浏览器渲染需要安全上下文'
+  scheme=http
+  port=80
+  template="$src/ops/Caddyfile.http.in"
+  edge_ports=(-p 80:8080/tcp)
+fi
 if [[ -f $src/app/flycut ]]; then
   browser=1
   [[ $(docker info -f '{{.Architecture}}') =~ ^(x86_64|amd64)$ ]] || die '浏览器版部署包需要 x86-64 Docker 主机'
@@ -188,7 +199,7 @@ while IFS= read -r line || [[ -n $line ]]; do
   line=${line//@@HASH@@/$hash}
   line=${line//@@TOKEN@@/$token}
   printf '%s\n' "$line"
-done <"$src/ops/Caddyfile.in" >Caddyfile
+done <"$template" >Caddyfile
 chmod 444 Caddyfile
 "${edgecmd[@]}" -v "$state/Caddyfile:/etc/caddy/Caddyfile:ro,z" "$caddy" validate --config /etc/caddy/Caddyfile --adapter caddyfile
 docker network create --driver bridge --label "io.flycut.hk.release=$rid" "$net" >/dev/null
@@ -197,7 +208,7 @@ limits=()
 if [[ -n ${FLYCUT_CPUS:-} ]]; then limits+=(--cpus="$FLYCUT_CPUS"); fi
 if [[ -n ${FLYCUT_MEMORY:-} ]]; then limits+=(--memory="$FLYCUT_MEMORY"); fi
 docker run -d --init "${common[@]}" "${limits[@]}" --name "$newapp" --network-alias flycut-backend \
-  -e FLYCUT_DOCKER=1 -e FLYCUT_GATEWAY_HOST="$ip" -e FLYCUT_GATEWAY_KEY=/opt/app/gateway.key \
+  -e FLYCUT_DOCKER=1 -e FLYCUT_GATEWAY_SCHEME="$scheme" -e FLYCUT_GATEWAY_HOST="$ip" -e FLYCUT_GATEWAY_KEY=/opt/app/gateway.key \
   -v "$state/internal.key:/opt/app/gateway.key:ro,z" -v "$base/$data:/data:$access,z" "$tag" >newapp.id
 ok=0
 for n in {1..18}; do
@@ -222,15 +233,18 @@ while read -r rank name;do
   echo "正在正常停止 $name，保留容器和卷"
   docker stop -t -1 "$id" >/dev/null
 done <order
-echo '[5/6] 启动 HTTPS 网关并申请或复用 IP 证书。'
+echo "[5/6] 启动 $scheme 网关，使用端口 $port。"
+edge_data=(-v "$base/certificates:/data:rw,z")
+if [[ $scheme == http ]]; then edge_data=(--tmpfs /data:rw,nosuid,nodev,size=16m,mode=1777); fi
 docker run -d "${common[@]}" --name "$newedge" --user 1000:1000 \
-  -v "$state/Caddyfile:/etc/caddy/Caddyfile:ro,z" -v "$base/certificates:/data:rw,z" \
+  -v "$state/Caddyfile:/etc/caddy/Caddyfile:ro,z" "${edge_data[@]}" \
   --tmpfs /config:rw,nosuid,nodev,size=16m,mode=1777 \
-  -p 80:8080/tcp -p 443:8443/tcp --entrypoint /usr/bin/caddy "$caddy" run --config /etc/caddy/Caddyfile --adapter caddyfile >newedge.id
-echo '[6/6] 检查可信证书、跳转、未登录拦截和已登录的 FlyCut 工作台。'
-secure=(curl --noproxy '*' --connect-timeout 3 --max-time 5 --connect-to "$ip:443:127.0.0.1:443" -s)
+  "${edge_ports[@]}" --entrypoint /usr/bin/caddy "$caddy" run --config /etc/caddy/Caddyfile --adapter caddyfile >newedge.id
+echo '[6/6] 检查网关、未登录拦截和已登录的 FlyCut 工作台。'
+site="$scheme://$ip"
+probe_site=(curl --noproxy '*' --connect-timeout 3 --max-time 5 --connect-to "$ip:$port:127.0.0.1:$port" -s)
 web_get() {
-  printf 'user = "flycut:%s"\n' "$(<web-password)" | "${secure[@]}" -f -K - "https://$ip$1"
+  printf 'user = "flycut:%s"\n' "$(<web-password)" | "${probe_site[@]}" -f -K - "$site$1"
 }
 check_site() {
   if ((browser)); then
@@ -243,18 +257,18 @@ check_site() {
 }
 pass=0; deadline=$((SECONDS+180))
 while ((SECONDS < deadline)); do
-  if [[ $(curl --noproxy '*' --max-time 4 -so /dev/null -w '%{http_code}:%{redirect_url}' -H "Host: $ip" http://127.0.0.1/ || :) == "308:https://$ip/" ]] &&
-     [[ $("${secure[@]}" -o /dev/null -w '%{http_code}' "https://$ip/" || :) == 401 ]] &&
+  if [[ $scheme == http || $(curl --noproxy '*' --max-time 4 -so /dev/null -w '%{http_code}:%{redirect_url}' -H "Host: $ip" http://127.0.0.1/ || :) == "308:https://$ip/" ]] &&
+     [[ $("${probe_site[@]}" -o /dev/null -w '%{http_code}' "$site/" || :) == 401 ]] &&
      check_site; then pass=1;break;fi
   sleep 3
 done
 if (( !pass )); then
   docker logs --tail 20 "$newedge" >&2 || :
-  die 'HTTPS 验证失败。检查安全组入站 80/443、CA 连接和端口占用。'
+  die "$scheme 验证失败。请检查端口 $port 和网关日志。"
 fi
 docker ps --format '{{.Names}} {{.Status}} {{.Ports}}' >after.txt
 cp "$base/pending" "$base/.active.tmp"; mv -f "$base/.active.tmp" "$base/active"
 rm -f "$base/pending";switching=0
-printf '\n香港服务器已通过站内检查。\nhttps://%s/\n用户名: flycut\n网站独立密码: %s\n' "$ip" "$(<web-password)"
+printf '\n香港服务器已通过站内检查。\n%s/\n用户名: flycut\n网站独立密码: %s\n' "$site" "$(<web-password)"
 echo "请妥善保存。仅 root 可在 $state/web-password 再次查看。"
 echo "变更清单 $state/changed.tsv。如需恢复，请运行 Rollback-Windows.cmd。"

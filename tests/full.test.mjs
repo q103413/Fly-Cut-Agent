@@ -161,3 +161,58 @@ test('reference rhythm spans adjacent windows without mixing shots or inventing 
   assert.deepEqual(draft.clips.map((c) => [c.start, c.duration, c.effect]), [[0, 7, 'cut'], [7, 1, 'fade'], [8, 1, 'whip']]);
   assert.equal(draft.referenceShots.length, 3);
 });
+
+test('gateway accepts only the configured host and scheme, with its private token', { timeout: 30000 }, async () => {
+  const { createServer } = await import('node:net');
+  const { randomBytes } = await import('node:crypto');
+  const dir = await mkdtemp(join(tmpdir(), 'flycut-gateway-'));
+  const key = randomBytes(32).toString('hex');
+  const token = join(dir, 'key');
+  try {
+    await writeFile(token, key);
+    for (const scheme of ['http', 'https']) {
+      const socket = createServer();
+      socket.listen(0, '127.0.0.1');
+      await once(socket, 'listening');
+      const port = socket.address().port;
+      await new Promise((resolve) => socket.close(resolve));
+      const host = '127.0.0.1';
+      const child = spawn(process.execPath, ['server.mjs'], {
+        env: {
+          ...process.env, PORT: String(port), FLYCUT_DATA: dir, FLYCUT_GATEWAY_KEY: token,
+          FLYCUT_GATEWAY_HOST: host, FLYCUT_GATEWAY_SCHEME: scheme, FLYCUT_DOCKER: '0',
+        },
+        stdio: ['ignore', 'pipe', 'inherit'],
+      });
+      try {
+        await Promise.race([
+          once(child.stdout, 'data'),
+          once(child, 'exit').then(() => { throw Error('gateway startup failed'); }),
+        ]);
+        const post = async (origin, auth = key, domain = host) => {
+          const { request } = await import('node:http');
+          return new Promise((resolve, reject) => {
+            const req = request({ hostname: host, port, method: 'POST', path: '/api/cancel',
+              headers: { Host: domain, Origin: origin, 'X-FlyCut-Internal': auth, 'X-FlyCut': '1' } },
+              (res) => { res.resume(); resolve(res.statusCode); });
+            req.on('error', reject);
+            req.end('{}');
+          });
+        };
+        const origin = scheme + '://' + host;
+        assert.equal(await post(origin), 200);
+        assert.equal(await post(origin, key, host + (scheme === 'http' ? ':80' : ':443')), 200);
+        assert.equal(await post((scheme === 'http' ? 'https' : 'http') + '://' + host), 400);
+        assert.equal(await post(origin, 'invalid'), 400);
+        assert.equal(await post(origin, key, 'example.org'), 400);
+      } finally {
+        if (child.exitCode === null) {
+          child.kill();
+          await once(child, 'close');
+        }
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

@@ -14,7 +14,9 @@ if (pageEngine) {
 }
 if (hosted) {
   document.querySelector('.avatar').textContent = '香港';
-  document.querySelector('.sub').textContent = '素材和作品保存在香港服务器，登录此工作台的用户共享作品';
+  document.querySelector('.sub').textContent = location.protocol === 'http:'
+    ? '香港共享工作台 · HTTP 明文传输，请勿上传敏感素材或填写私密密钥'
+    : '素材和作品保存在香港服务器，登录此工作台的用户共享作品';
 }
 const $ = (id) => document.getElementById(id),
   dlg = $('modal'),

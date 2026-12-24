@@ -36,15 +36,19 @@ try {
     if ($sha -ne $expected) {throw '安装包校验失败。请重新解压原始文件。'}
     $id = [Guid]::NewGuid().ToString('N')
     $dest = '/root/.flycut-' + $id
-    Write-Host '将停用已识别的 AI Studio@@EXTRA_STOP@@，并通过 80 / 443 切换到 FlyCut。保留旧容器和数据卷。'
-    Write-Host '此版本使用 Caddy 向 Let''s Encrypt 申请 IP 证书。请确保云安全组允许 80/443 入站。'
+    Write-Host '将停用已识别的 AI Studio@@EXTRA_STOP@@，切换到 FlyCut。保留旧容器和数据卷。'
+    if ($site.StartsWith('http://')) {
+        Write-Warning '仅发布 TCP 80。HTTP 明文传输登录信息与素材，请勿输入敏感内容。'
+    } else {
+        Write-Host '此版本使用 Caddy 向 Let''s Encrypt 申请 IP 证书。请确保云安全组允许 80/443 入站。'
+    }
     Write-Host '上传程序包，使用密码登录时可能会分两次提示。' -ForegroundColor Cyan
     & $scp @common -P $SshPort '.\flycut-hk.tgz' ("${target}:" + $dest + '.tgz')
     if ($LASTEXITCODE -ne 0) {throw '上传失败，未执行切换。请检查 SSH 地址、端口、认证和 SFTP 服务。'}
     $cmd = 'set -eu; umask 077; mkdir {0}; cd {0}; echo ''{1}  {0}.tgz'' | sha256sum -c -; tar xzf {0}.tgz; rm -f {0}.tgz; exec bash ops/deploy.sh' -f $dest,$expected
     & $ssh @common -p $SshPort -tt $target $cmd
     if ($LASTEXITCODE -ne 0) {throw '部署没有成功结束。请查看上方信息。若连接中断，请先用 Status-Windows.cmd 查看是否有 pending 记录。'}
-    Write-Host '从此电脑检查外网 HTTPS 入口…' -ForegroundColor Cyan
+    Write-Host '从此电脑检查网站入口…' -ForegroundColor Cyan
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $verified = $false
     for ($i=0; $i -lt 3; $i++) {
@@ -63,10 +67,10 @@ try {
         Start-Sleep -Seconds 2
     }
     if (-not $verified) {
-        Write-Warning '服务器内部检查通过，但当前电脑未验证外网入口。检查入站 TCP 443、浏览器和网络。必要时运行 Rollback-Windows.cmd。'
+        Write-Warning '服务器内部检查通过，但当前电脑未验证外网入口。检查站点端口、浏览器和网络。必要时运行 Rollback-Windows.cmd。'
         exit 2
     }
-    Write-Host '外网 HTTPS 和登录保护检查通过。使用上面的 flycut 网站账户登录，请勿在网页输入 SSH 密码。' -ForegroundColor Green
+    Write-Host '外网入口和登录保护检查通过。使用上面的 flycut 网站账户登录，请勿在网页输入 SSH 密码。' -ForegroundColor Green
     Start-Process $site
     exit 0
 } catch {

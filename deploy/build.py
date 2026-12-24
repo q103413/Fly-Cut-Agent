@@ -15,7 +15,7 @@ def windows(text, encoding="utf-8-sig"):
     return text.replace("\r\n", "\n").replace("\n", "\r\n").encode(encoding)
 
 
-def build(host, output, *, browser=False, takeover_nginx=False, caddy_archive=None):
+def build(host, output, *, browser=False, takeover_nginx=False, caddy_archive=None, http_only=False):
     target = str(ipaddress.IPv4Address(host))
     archive = subprocess.check_output(
         ["git", "archive", "--format=tar", "HEAD"], cwd=ROOT
@@ -28,7 +28,12 @@ def build(host, output, *, browser=False, takeover_nginx=False, caddy_archive=No
             from browser_kit import add_browser
             windows_files = add_browser(source, bundle, target, takeover_nginx, caddy_archive)
         else:
-            add_node(source, bundle, target, windows_files)
+            add_node(source, bundle, target, windows_files, http_only)
+            if http_only:
+                bundle.addfile(tarfile.TarInfo("ops/http-only"))
+                windows_files["client.ps1"] = windows_files["client.ps1"].replace(
+                    "$site = 'https://", "$site = 'http://"
+                )
     release = buf.getvalue()
     digest = hashlib.sha256(release).hexdigest()
     client = windows_files["client.ps1"].replace("ARCHIVE_HASH", digest).replace("@@EXTRA_STOP@@", "")
@@ -54,7 +59,7 @@ exit /b %result%
 
 
 
-def add_node(source, bundle, target, windows_files):
+def add_node(source, bundle, target, windows_files, http_only=False):
     for member in source:
         if not member.isfile():
             continue
@@ -65,6 +70,12 @@ def add_node(source, bundle, target, windows_files):
         if name.startswith("deploy/"):
             short = name[len("deploy/"):]
             data = data.replace(b"@@TARGET_IP@@", target.encode("ascii"))
+            if http_only and short == "guide.txt":
+                continue
+            if short == "http-guide.txt":
+                if not http_only:
+                    continue
+                short = "guide.txt"
             if short in {"client.ps1", "guide.txt"}:
                 windows_files[short] = data.decode("utf-8")
                 continue
@@ -90,12 +101,15 @@ def add_node(source, bundle, target, windows_files):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", required=True, help="Target IPv4 address")
+    parser.add_argument("--http-only", action="store_true", help="Node only: plain HTTP on port 80 without TLS")
     parser.add_argument("--browser", action="store_true", help="Package the Go gateway and browser renderer for Linux x86-64")
     parser.add_argument("--take-over-nginx", action="store_true", help="Also stop the nginx Docker container publishing the old website")
     parser.add_argument("--caddy-archive", type=Path, help="Use a local copy of the pinned Caddy release tarball")
     args = parser.parse_args()
     if not args.browser and (args.take_over_nginx or args.caddy_archive):
         parser.error("--take-over-nginx and --caddy-archive require --browser")
+    if args.http_only and args.browser:
+        parser.error("WebCodecs requires a secure context on a remote site")
     name = "FlyCut-HK-Go.zip" if args.browser else "FlyCut-HK-Deploy.zip"
     build(args.host, ROOT / "dist" / name, browser=args.browser,
-          takeover_nginx=args.take_over_nginx, caddy_archive=args.caddy_archive)
+          http_only=args.http_only, takeover_nginx=args.take_over_nginx, caddy_archive=args.caddy_archive)

@@ -17,6 +17,8 @@ const tokenPath = process.env.FLYCUT_GATEWAY_KEY;
 const gatewayToken = tokenPath ? (await readFile(tokenPath, 'utf8')).trim() : null;
 if (tokenPath && !/^[a-f0-9]{64}$/.test(gatewayToken)) throw Error('网关密钥无效');
 const gatewayHost = process.env.FLYCUT_GATEWAY_HOST;
+const gatewayScheme = process.env.FLYCUT_GATEWAY_SCHEME || 'https';
+if (tokenPath && !['http', 'https'].includes(gatewayScheme)) throw Error('网关协议无效');
 if (tokenPath && !gatewayHost) throw Error('需要指定网关主机');
 const root = import.meta.dirname,
   app = join(root, 'public');
@@ -255,8 +257,8 @@ const server = createServer(async (req, res) => {
     const host = req.headers.host;
     if (tokenPath) {
       ok(req.headers['x-flycut-internal'] === gatewayToken, '需要通过 FlyCut 网关访问');
-      ok(host === gatewayHost || host === gatewayHost + ':443', '无效域名');
-      if (req.headers.origin) ok(req.headers.origin === 'https://' + gatewayHost, '不允许跨站访问');
+      ok(host === gatewayHost || host === gatewayHost + (gatewayScheme === 'http' ? ':80' : ':443'), '无效域名');
+      if (req.headers.origin) ok(req.headers.origin === gatewayScheme + '://' + gatewayHost, '不允许跨站访问');
     } else {
       ok(
         host === '127.0.0.1:' + server.address().port || host === 'localhost:' + server.address().port,

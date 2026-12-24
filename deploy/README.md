@@ -39,6 +39,10 @@ python3 deploy/build.py --host 192.0.2.10
 
 输出为 `dist/FlyCut-HK-Deploy.zip`。此模式在服务器构建 Node.js 和 FFmpeg 镜像，运行试剪测试后才切换。使用已有的 Node.js 数据卷时，先核对模型配置、作品及访问范围。
 
+### HTTP 单端口部署
+
+Node.js 服务器版可用 `python deploy/build.py --host 192.0.2.10 --http-only` 构建。该包只映射 80，禁用跳转、TLS 和证书申请，未登录返回 401。网站登录、素材和设置均明文传输。请使用独立的网站密码，避免在公网提交敏感数据。公网浏览器渲染需要安全上下文，Go 包不支持此参数。
+
 ### 资源控制
 
 Node 镜像在构建时分析三条内置参考片。部署环境可以通过 `FLYCUT_CPUS` 和 `FLYCUT_MEMORY` 限制应用容器资源，例如 2 核小型主机用 `FLYCUT_CPUS=1.8 FLYCUT_MEMORY=2g bash ops/deploy.sh`。不指定时沿用 Docker 默认值。网关模式下服务接收上传或开始渲染前检查可用空间，预留 2 GiB。一次最多同时上传两个文件，剪辑与合成串行执行。

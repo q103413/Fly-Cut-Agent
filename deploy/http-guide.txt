@@ -1,0 +1,9 @@
+FlyCut · Node.js 与 FFmpeg 版 · 仅 HTTP
+
+网站为 http://@@TARGET_IP@@/ ，只映射 TCP 80，登录账号为 flycut。网站不跳转，不申请证书。HTTP 明文传输账号、密码、视频与模型设置。请在可信网络使用，避免提交敏感素材和 API Key。网站密码与 SSH 密码分开保管。
+
+解压整个文件夹。首次部署前先运行 Status-Windows.cmd 查看原服务。Deploy-Windows.cmd 会使用 Windows OpenSSH 上传安装包，保留原容器和卷。切换前会构建镜像并试剪。请核对拟停用的容器，已有网关若为 nginx 且需要停用，可在提示中输入 nginx。请保持窗口开启。
+
+完成后保存新密码，浏览器会提示登录。网站所有用户共享作品、素材和模型设置。服务端目录为 /opt/flycut-hk/store 。服务器登录密码不要输入网站。
+
+切换检查失败时脚本尝试自动回滚。Windows 外网检查失败时先核实服务器状态及 80 端口。每次运行 Rollback-Windows.cmd 回退一个部署版本，包括当时的端口设置。
