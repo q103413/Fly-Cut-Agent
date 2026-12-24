@@ -43,3 +43,18 @@ test('decode a silent MP4 under a path containing non-ASCII and spaces', async (
 test('reject URLs', async () => {
   await assert.rejects(analyze('https://example.org/test.mp4'), /本地视频/);
 });
+
+test('a reference never decodes past 60 seconds, longer source clips remain usable', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'flycut-cap-'));
+  const file = join(dir, 'long.mp4');
+  try {
+    execFileSync(process.env.FFMPEG_PATH || 'ffmpeg', [
+      '-v', 'error', '-f', 'lavfi', '-i', 'color=c=white:size=64x36:rate=5:d=62',
+      '-an', '-c:v', 'mpeg4', file,
+    ]);
+    assert.equal((await analyze(file, { reference: true })).duration, 60);
+    assert.equal((await analyze(file)).duration, 62);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

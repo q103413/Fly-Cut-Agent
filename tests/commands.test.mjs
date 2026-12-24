@@ -29,3 +29,9 @@ test('invalid changes do not edit the original timeline', () => {
   assert.throws(() => ctx.changePlan(p, '没有这个功能'));
   assert.equal(p.clips.length, 2);
 });
+
+test('zoom and whip commands change only the requested shots', () => {
+  const q = ctx.changePlan(p, '第一段改为推近，第2段改为甩镜');
+  assert.equal(q.clips[0].effect, 'zoom');
+  assert.equal(q.clips[1].effect, 'whip');
+});

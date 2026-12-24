@@ -1,3 +1,4 @@
+import { effects } from './core/motion.mjs';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFile, writeFile, mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -262,12 +263,7 @@ export function createModels(data) {
         '连接测试。只有一个候选镜头，编号为 1，时长 1 秒，转场为 cut，请按原方案输出。',
         30000,
       );
-      validateEdit(probe, [{ clip: { id: 'test', duration: 1, start: 0, effect: 'cut' } }], 1, [
-        'fly',
-        'fade',
-        'cut',
-        'spin',
-      ]);
+      validateEdit(probe, [{ clip: { id: 'test', duration: 1, start: 0, effect: 'cut' } }], 1, effects);
       return { ok: true };
     } finally {
       probing = false;

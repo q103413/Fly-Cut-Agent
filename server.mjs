@@ -1,12 +1,13 @@
 import { createServer } from 'node:http';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { readFile, writeFile, mkdir, rm, stat, readdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rm, stat, statfs, readdir } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { join, extname, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { inspect, plan, effects, sizes, frame } from './director.mjs';
+import { intensityOf } from './core/motion.mjs';
 import { createModels } from './model.mjs';
 import { render } from './render/render.mjs';
 import { toOpenReel } from './reel/bridge.mjs';
@@ -51,7 +52,12 @@ async function remember(id) {
   const { path, ...m } = await getMedia(id);
   await writeFile(key, JSON.stringify({ ...m, uses: prior.uses + 1, date: new Date() }));
 }
-let busy = false;
+let busy = false, clearing = false, uploads = 0, reserved = 0;
+async function checkStorage() {
+  if (!tokenPath) return;
+  const { bavail, bsize } = await statfs(data);
+  ok(bavail * bsize >= reserved + 2 * 1024 ** 3, '服务器磁盘空间不足，请先下载并清理不再使用的作品或素材');
+}
 const files = await readdir(app);
 const content = {
   '.html': 'text/html; charset=utf-8',
@@ -117,10 +123,12 @@ async function hydrate(body) {
     fps: 25,
     name: String(body.title || 'FlyCut 剪辑').slice(0, 60),
     muted: !!body.muted,
+    intensity: intensityOf(body.intensity),
     clips: list,
   };
 }
 async function compose(body, key, progress, signal) {
+  await checkStorage();
   const plan = await hydrate(body);
   const edit = toOpenReel(plan);
   const dest = join(works, key);
@@ -137,6 +145,7 @@ async function compose(body, key, progress, signal) {
     height,
     fps,
     muted,
+    intensity: plan.intensity,
     clips,
     media: [...src.values()],
     date: new Date(),
@@ -147,11 +156,11 @@ async function compose(body, key, progress, signal) {
     await render(
       plan,
       dest + '.mp4',
-      (n) =>
+      (n, index) =>
         progress(
           0.04 + 0.94 * n,
-          '渲染 ' + clips.length + ' 个镜头与转场',
-          clips[Math.min(clips.length - 1, Math.floor(n * clips.length))].id,
+          '渲染镜头与转场 ' + (index + 1) + ' / ' + clips.length,
+          clips[index].id, index,
         ),
       signal,
     );
@@ -168,12 +177,12 @@ function deleteWork(id) {
   return Promise.all(['.mp4', '.json', '.work'].map((x) => rm(join(works, id + x), { force: true })));
 }
 function job(action, body) {
-  ok(!busy, '已有任务处理中，请稍候再试');
+  ok(!busy && !clearing, '已有任务处理中，请稍候再试');
   busy = true;
   const id = uid(),
     controller = new AbortController();
   const status = { value: 0, label: '准备素材' };
-  const progress = (value, label, focus) => Object.assign(status, { value, label, focus });
+  const progress = (value, label, focus, index) => Object.assign(status, { value, label, focus, index });
   tasks.set(id, { status, controller });
   setImmediate(async () => {
     try {
@@ -264,6 +273,7 @@ const server = createServer(async (req, res) => {
       if (p === '/api/upload') {
         const size = Number(req.headers['content-length']);
         ok(size > 0 && size <= 1024 ** 3, '单个文件最大为 1 GB');
+        ok(!clearing && uploads < 2, '正在清理或上传其他素材，请稍后重试');
         const id = uid(),
           file = join(media, id + '.src'),
           thumb = join(media, id + '.jpg');
@@ -273,15 +283,21 @@ const server = createServer(async (req, res) => {
             .pop()
             .replace(/[\x00-\x1f]/g, '')
             .slice(0, 180) || '素材';
+        uploads++;
+        reserved += size;
         try {
+          await checkStorage();
           await pipeline(req, createWriteStream(file, { flags: 'wx', mode: 0o600 }));
           const m = await inspect(file, id, name, size, thumb);
           await writeFile(join(media, id + '.json'), JSON.stringify(m));
           return reply(m);
         } catch (e) {
           await Promise.all([file, thumb].map((f) => rm(f, { force: true })));
-          if (e.code === 'ENOENT') throw e;
+          if (e.code === 'ENOENT' || e.message.startsWith('服务器磁盘空间不足')) throw e;
           throw Error('无法导入，请使用可解码的 MP4、MOV、WebM、JPG、PNG 或 WebP，时长不超过 10 分钟');
+        } finally {
+          uploads--;
+          reserved -= size;
         }
       }
       const body = await input(req);
@@ -299,12 +315,17 @@ const server = createServer(async (req, res) => {
         return reply({ ok: true });
       }
       if (p === '/api/clear') {
-        ok(!busy, '请先停止当前任务');
-        thumbs.clear();
-        for (const f of await readdir(media))
-          if (/^(?:[a-f0-9]{32}|p\d|r\d)(?:-ref|-src)?\.(src|jpg|json|features|ref)$/.test(f))
-            await rm(join(media, f), { force: true });
-        return reply({ ok: true });
+        ok(!busy && !uploads && !clearing, '请等待上传或当前任务结束');
+        clearing = true;
+        try {
+          thumbs.clear();
+          for (const f of await readdir(media))
+            if (/^(?:[a-f0-9]{32}|p\d|r\d)(?:-ref[23]?|-src2?)?\.(src|jpg|json|features|ref)$/.test(f))
+              await rm(join(media, f), { force: true });
+          return reply({ ok: true });
+        } finally {
+          clearing = false;
+        }
       }
       if (p === '/api/reel') return reply(toOpenReel(await hydrate(body)));
     } else if (['GET', 'HEAD'].includes(req.method)) {

@@ -12,5 +12,6 @@ COPY --chown=1000:1000 reel ./reel
 COPY --chown=1000:1000 render ./render
 COPY --chown=1000:1000 tests ./tests
 USER 1000:1000
+RUN node --input-type=module -e "import { precomputeReferences } from './director.mjs'; await precomputeReferences()"
 HEALTHCHECK --interval=15s --timeout=6s --start-period=12s --retries=3 CMD ["node","health.mjs"]
 CMD ["node", "server.mjs"]

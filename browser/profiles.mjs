@@ -1,3 +1,4 @@
+import { effects } from '../core/motion.mjs';
 import { system, parseCompletion, validateEdit, material, ModelError, check } from '../core/protocol.mjs';
 const local = new Map();
 let shared = [];
@@ -127,12 +128,7 @@ export async function profiles(action = '', data = {}) {
   }
   if (action === 'test') {
     const data = await call(p, '测试连接。只使用候选 1，时长为 1 秒，转场为 cut。', null, 30000);
-    validateEdit(parseCompletion(data), [{ clip: { id: 'demo', start: 0, duration: 1, effect: 'cut' } }], 1, [
-      'cut',
-      'fade',
-      'fly',
-      'spin',
-    ]);
+    validateEdit(parseCompletion(data), [{ clip: { id: 'demo', start: 0, duration: 1, effect: 'cut' } }], 1, effects);
     return { ok: true };
   }
   if (action === 'save') {

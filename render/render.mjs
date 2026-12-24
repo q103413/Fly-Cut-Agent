@@ -1,4 +1,5 @@
 // Local H.264 renderer. No shell, web resources, or model-generated filter strings.
+import { motion, effects } from '../core/motion.mjs';
 import { spawn } from 'node:child_process';
 import { isAbsolute, join, resolve, dirname } from 'node:path';
 import { mkdtemp, writeFile, rm, stat, rename, mkdir } from 'node:fs/promises';
@@ -51,7 +52,7 @@ function filters(clip, index, frames, plan, audio, hasAudio, samples, keepLast) 
   const { width: w, height: h, fps } = plan;
   const g = [];
   const fx = clip.effect || 'cut';
-  const transition = Math.max(1, Math.round(Math.min(0.48 * fps, frames * 0.48)));
+  const { frames: transition, degrees, arc, zoom } = motion(fx, frames, fps, plan.intensity);
   const active = fx !== 'cut' && frames > 2;
   // Crop first so ultra-wide photos do not allocate a huge off-screen intermediate.
   const cover =
@@ -85,7 +86,14 @@ function filters(clip, index, frames, plan, audio, hasAudio, samples, keepLast) 
       ',setpts=N[clip]',
   );
   let out = 'clip';
-  if (active) {
+  if (active && fx === 'zoom') {
+    // One frame out per input frame, centred crop, no frozen backdrop.
+    g.push(
+      "[clip]zoompan=z='1+" + zoom + "*pow(max(0,1-on/" + transition +
+      "),2)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=" + w + 'x' + h + ':fps=' + fps + '[mix]',
+    );
+    out = 'mix';
+  } else if (active) {
     let front = 'clip';
     const hold = ',tpad=stop_mode=clone:stop=' + (frames - 1) + ',settb=1/' + fps + ',setpts=N[back]';
     if (index === 0) {
@@ -107,13 +115,14 @@ function filters(clip, index, frames, plan, audio, hasAudio, samples, keepLast) 
     const p = 'min(1,t*' + fps + '/' + transition + ')';
     const ease = 'pow(1-(' + p + '),2)';
     const offsets =
-      fx === 'fly' ? "x='" + sign * 1.04 + '*W*' + ease + "':y='0.16*H*sin(PI*" + p + ")':" : '';
-    const radians = (sign * (fx === 'spin' ? 160 : 12) * Math.PI) / 180;
-    const motion =
-      fx === 'fade'
+      fx === 'fly' ? "x='" + sign * 1.04 + '*W*' + ease + "':y='" + arc + "*H*sin(PI*" + p + ")':"
+        : fx === 'whip' ? "x='" + sign + '*W*' + ease + "':" : '';
+    const radians = (sign * degrees * Math.PI) / 180;
+    const transform =
+      fx === 'whip' ? 'null' : fx === 'fade'
         ? 'fade=t=in:n=' + transition + ':alpha=1'
         : "rotate=a='" + radians + '*' + ease + "':c=none:enable='lt(t," + transition / fps + ")'";
-    g.push('[' + front + ']format=yuva420p,' + motion + '[layer]');
+    g.push('[' + front + ']format=yuva420p,' + transform + '[layer]');
     g.push('[back][layer]overlay=' + offsets + 'shortest=1:format=yuv420[mix]');
     out = 'mix';
   }
@@ -172,7 +181,7 @@ export async function render(plan, outputPath, onProgress = () => {}, signal) {
       c.duration <= 0 ||
       c.duration > 86400 ||
       !['image', 'video'].includes(c.type) ||
-      !['cut', 'fly', 'fade', 'spin'].includes(c.effect || 'cut')
+      !effects.includes(c.effect || 'cut')
     ) {
       throw new Error('镜头参数无效');
     }
@@ -186,11 +195,11 @@ export async function render(plan, outputPath, onProgress = () => {}, signal) {
   const output = resolve(outputPath);
   await mkdir(dirname(output), { recursive: true });
   const dir = await mkdtemp(join(dirname(output), '.render-'));
-  let lastProgress = -1;
+  let lastProgress = -1, currentClip = 0;
   const progress = (n) => {
     if (n > lastProgress) {
       lastProgress = n;
-      onProgress(n);
+      onProgress(n, currentClip);
     }
   };
   try {
@@ -226,11 +235,12 @@ export async function render(plan, outputPath, onProgress = () => {}, signal) {
     const audio = audioSources.size > 0;
     const list = [];
     for (let i = 0; i < clips.length; i++) {
+      currentClip = i;
       const clip = clips[i];
       const { frames, samples, startFrame } = spans[i];
       const seconds = frames / fps;
       const keepLast =
-        i + 1 < clips.length && (clips[i + 1].effect || 'cut') !== 'cut' && spans[i + 1].frames > 2;
+        i + 1 < clips.length && !['cut', 'zoom'].includes(clips[i + 1].effect || 'cut') && spans[i + 1].frames > 2;
       const graph = filters(clip, i, frames, plan, audio, audioSources.has(clip.path), samples, keepLast);
       const args = [
         ...quiet,
@@ -244,7 +254,7 @@ export async function render(plan, outputPath, onProgress = () => {}, signal) {
       ];
       if (clip.type === 'video') args.push('-ss', clip.start.toFixed(6), '-t', (seconds + 0.1).toFixed(6));
       args.push('-i', clip.path);
-      const backdrop = i && (clip.effect || 'cut') !== 'cut' && frames > 2 ? 'end' + (i - 1) + '.bmp' : '';
+      const backdrop = i && !['cut', 'zoom'].includes(clip.effect || 'cut') && frames > 2 ? 'end' + (i - 1) + '.bmp' : '';
       if (backdrop) args.push('-framerate', fps, '-i', backdrop);
       args.push('-filter_complex', graph, '-map', '[output]');
       if (audio) args.push('-map', '[sound]', '-c:a', 'pcm_s16le', '-ar', rate);

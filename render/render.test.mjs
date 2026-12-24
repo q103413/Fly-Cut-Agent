@@ -40,6 +40,8 @@ test('frame-accurate mixed clips, all effects, silent gaps, mute and cancellatio
     { path: asset('r1.webm'), type: 'video', duration: 0.48, start: 1, effect: 'fade' },
     { path: asset('r2.webm'), type: 'video', duration: 0.76, start: 0, effect: 'fly' },
     { path: asset('3.jpg'), type: 'image', duration: 0.48, start: 0, effect: 'cut' },
+    { path: source, type: 'video', duration: 0.52, start: 0, effect: 'zoom' },
+    { path: asset('0.jpg'), type: 'image', duration: 0.48, start: 0, effect: 'whip' },
   ];
   const plan = { clips, width: 360, height: 640, fps: 25 };
   const output = join(dir, 'out.mp4');
@@ -63,12 +65,12 @@ test('frame-accurate mixed clips, all effects, silent gaps, mute and cancellatio
     assert.equal(streams[0].codec_name, 'h264');
     assert.equal(streams[0].width, 360);
     assert.equal(streams[0].height, 640);
-    assert.equal(Number(streams[0].nb_frames), 80);
-    assert.equal(Number(streams[0].duration), 3.2);
+    assert.equal(Number(streams[0].nb_frames), 105);
+    assert.equal(Number(streams[0].duration), 4.2);
     assert.equal(streams.length, muted ? 1 : 2);
     if (!muted) {
       assert.equal(streams[1].codec_name, 'aac');
-      assert.ok(Math.abs(Number(streams[1].duration) - 3.2) < 0.024);
+      assert.ok(Math.abs(Number(streams[1].duration) - 4.2) < 0.024);
     }
   }
   const abort = new AbortController();

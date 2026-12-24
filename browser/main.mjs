@@ -13,7 +13,7 @@ function start(action, draft) {
     controller = new AbortController(),
     { signal } = controller;
   const state = { value: 0, label: '准备本地素材' };
-  const progress = (value, label, focus) => Object.assign(state, { value, label, focus });
+  const progress = (value, label, focus, index) => Object.assign(state, { value, label, focus, index });
   jobs.clear();
   jobs.set(id, { state, controller });
   active = id;

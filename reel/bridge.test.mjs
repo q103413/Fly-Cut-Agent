@@ -91,3 +91,20 @@ test('director output can be used directly and never includes server paths', () 
   assert.equal(JSON.stringify(edit).includes('/unshared'), false);
   assert.equal(edit.project.timeline.duration, 1);
 });
+
+test('zoom and whip use the same intensity and frame boundaries as the renderer', () => {
+  const edit = (intensity) => toOpenReel({
+    ...project,
+    intensity,
+    clips: [{ ...movie, effect: 'zoom' }, { ...photo, effect: 'whip' }],
+  }).project.timeline.tracks;
+  const [main, matte] = edit('bold');
+  const [zoom, whip] = main.clips.map((c) => c.keyframes);
+  assert.equal(zoom.filter((k) => k.time === 0 && k.property.startsWith('scale.') && k.value > 1).length, 2);
+  assert.equal(whip[0].property, 'position.x');
+  assert.equal(whip[0].value, project.width);
+  assert.equal(whip[1].time, 10 / 25);
+  assert.equal(matte.clips.length, 1);
+  assert(zoom[0].value > edit('soft')[0].clips[0].keyframes[0].value);
+  assert.throws(() => edit('unknown'), /特效强度/);
+});

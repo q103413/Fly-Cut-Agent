@@ -1,8 +1,9 @@
 // Shared by the standalone browser and FFmpeg editions.
+import { effects, intensityOf, matchEffect } from './motion.mjs';
+export { effects };
 const rate = 25,
   snap = (t) => Math.round(t * rate) / rate;
-export const sizes = { '16:9': [1280, 720], '1:1': [960, 960], '9:16': [720, 1280] };
-export const effects = ['fly', 'spin', 'fade', 'cut'];
+export const sizes = { '16:9': [1280, 720], '1:1': [960, 960], '9:16': [720, 1280], '4:5': [864, 1080] };
 export const themes = [
   '旅行大片',
   '极限运动',
@@ -32,12 +33,19 @@ export async function describeShots(m, stats, reference, signal, frame, embed) {
   let list = [];
   for (const shot of stats.shots) {
     if (reference && shot.start >= 60) break;
-    const end = Math.min(shot.end, m.sourceDuration);
+    const end = Math.min(shot.end, m.sourceDuration, reference ? 60 : Infinity);
     if (end - shot.start < 0.12) continue;
     const n = reference || still ? 1 : Math.max(1, Math.floor((end - shot.start) / 3));
     for (let i = 0; i < n; i++) {
       const start = snap(shot.start + ((end - shot.start) * i) / n);
-      list.push({ ...shot, start, end: snap(shot.start + ((end - shot.start) * (i + 1)) / n) });
+      const flashIntro = reference && stats.flashes?.some((t) => t >= start && t < Math.min(end, start + 0.32));
+      list.push({
+        ...shot,
+        ...(flashIntro ? { kind: 'flash' } : {}),
+        shotStart: shot.start,
+        start,
+        end: snap(shot.start + ((end - shot.start) * (i + 1)) / n),
+      });
     }
   }
   list = reference ? list.slice(0, 36) : sample(list, 10);
@@ -66,6 +74,20 @@ export async function describeShots(m, stats, reference, signal, frame, embed) {
   }
   if (!items.length) throw Error('没有可匹配的有效镜头');
   return { items, cutCount: stats.cuts.length };
+}
+// Keep adjacent analysis windows together for long reference shots. Never
+// join different source shots or bridge a skipped section of a long video.
+function sourceWindows(items, span) {
+  if (span <= 3) return items;
+  const windows = [];
+  for (const item of items) {
+    const previous = windows.at(-1);
+    if (previous && previous.shotStart === item.shotStart && previous.end === item.start &&
+        previous.end - previous.start < span - 0.001) {
+      previous.end = item.end;
+    } else windows.push({ ...item });
+  }
+  return windows;
 }
 function select(slots, pool, limit, effect, candidates) {
   const used = new Map(),
@@ -96,7 +118,9 @@ function select(slots, pool, limit, effect, candidates) {
         Math.min(1, remaining / want) * 0.55 -
         (counts.get(m.id) || 0) * 0.17 -
         (clips.at(-1)?.id === m.id ? 0.32 : 0);
-      if (!best || score > best.score) best = { score, p, start, remaining, similarity, motion };
+      const fits = !slot.kind || remaining >= want;
+      if (!best || (fits && !best.fits) || (fits === best.fits && score > best.score))
+        best = { score, p, start, remaining, similarity, motion, fits };
     }
     if (!best) break;
     const { p, start, remaining, similarity, motion } = best;
@@ -113,7 +137,13 @@ function select(slots, pool, limit, effect, candidates) {
             : p.quality > 0.7
               ? '细节清晰'
               : '节奏匹配';
-    clips.push({ id: p.m.id, start: p.m.type === 'image' ? 0 : start, duration, effect, reason });
+    clips.push({
+      id: p.m.id,
+      start: p.m.type === 'image' ? 0 : start,
+      duration,
+      effect: effect === 'match' ? matchEffect(slot.kind) : effect,
+      reason,
+    });
     candidates.push({ clip: clips.at(-1), feature: p });
     elapsed = snap(elapsed + duration);
     if (elapsed >= limit - 0.03) break;
@@ -141,12 +171,13 @@ export function createPlanner({ load, describe, frame }) {
       !ids.length ||
       ids.length > 24 ||
       !Object.hasOwn(sizes, ratio) ||
-      !effects.includes(effect) ||
+      (!effects.includes(effect) && !(mode && effect === 'match')) ||
       ![0, 1, 2].includes(mode) ||
       ![0, 15, 30, 60].includes(limit)
     )
       throw Error('检查素材数量、比例和时长');
-    const media = await Promise.all([...new Set(ids)].map((id) => getMedia(id)));
+    const intensity = intensityOf(input.intensity);
+    let media = await Promise.all([...new Set(ids)].map((id) => getMedia(id)));
     const [width, height] = sizes[ratio];
     let title,
       slots = [],
@@ -159,12 +190,14 @@ export function createPlanner({ load, describe, frame }) {
       if (mode === 1 && ![0, 1, 2].includes(choice)) throw Error('请选择参考样片');
       const m = await getMedia(mode === 1 ? 'r' + choice : ref);
       if (m.type !== 'video') throw Error('参考素材需要是视频');
+      media = media.filter((asset) => asset.id !== m.id);
+      if (!media.length) throw Error('参考片不能同时作为成片素材，请先从左侧移除');
       const { items, cutCount } = await describe(m, cache, true, signal);
       slots = items;
       reference = m;
       title = mode === 1 ? themes[6 + choice] : m.name.replace(/\.[^.]+$/, '').slice(0, 26) || '自定义参考';
       note =
-        '参考片识别出 ' +
+        (m.sourceDuration > 60 ? '参考片前 60 秒识别出 ' : '参考片识别出 ') +
         cutCount +
         ' 个镜头' +
         (items.length < cutCount ? '，按顺序取前 ' + items.length + ' 个有效镜头' : '');
@@ -182,18 +215,19 @@ export function createPlanner({ load, describe, frame }) {
       note = '按场景节奏、画面相似度和清晰度选取';
     }
     const pool = [];
+    const longest = mode ? Math.min(limit || 60, Math.max(...slots.map((s) => s.end - s.start))) : 0;
     for (const [i, m] of media.entries()) {
       signal.throwIfAborted();
-      progress(0.2 + (0.7 * i) / media.length, '分析素材 ' + (i + 1) + ' / ' + media.length, m.id);
+      progress(0.2 + (0.7 * i) / media.length, '分析素材 ' + (i + 1) + ' / ' + media.length, m.id, i);
       const { items } = await describe(m, cache, false, signal);
-      pool.push(...items.map((p) => ({ ...p, m })));
+      pool.push(...sourceWindows(items, longest).map((p) => ({ ...p, m })));
     }
     progress(0.9, '匹配镜头并编排时间线');
     const candidates = [];
     let clips = select(slots, pool, limit || 60, effect, candidates);
     let planning = { mode: 'builtin' };
     if (input.assist?.id && models) {
-      extendCandidates(candidates, pool, effect);
+      extendCandidates(candidates, pool, effect === 'match' ? 'cut' : effect);
       const result = await models.assist(
         input.assist,
         {
@@ -219,6 +253,8 @@ export function createPlanner({ load, describe, frame }) {
       width,
       height,
       fps: rate,
+      intensity,
+      ...(mode ? { referenceShots: slots.map(({ start, end, kind }) => ({ start, end, kind })) } : {}),
       clips,
       note,
       planning,

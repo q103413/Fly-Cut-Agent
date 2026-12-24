@@ -88,6 +88,16 @@ test(
     const refs = await api('refs');
     assert.equal(refs[0].id, r.id);
     assert.equal(refs[0].uses, 1);
+    const matched = await run('plan', {
+      ...conf, mode: 2, ref: r.id, ids: [r.id, ...conf.ids], effect: 'match', intensity: 'bold', ratio: '4:5',
+    });
+    assert.deepEqual([matched.width, matched.height], [864, 1080]);
+    assert.equal(matched.intensity, 'bold');
+    assert(!matched.media.some((m) => m.id === r.id));
+    assert.equal(matched.referenceShots.length, 4);
+    assert(matched.clips.every((c) => c.id !== r.id && ['cut', 'fade', 'whip'].includes(c.effect)));
+    await assert.rejects(run('plan', { ...conf, mode: 2, ref: r.id, ids: [r.id] }), /参考片/);
+    await assert.rejects(run('plan', { ...conf, intensity: 'invalid' }), /强度/);
     const videoResponse = await fetch(url + '/api/reference?id=' + r.id, { headers: { Range: 'bytes=0-5' } });
     assert.equal(videoResponse.status, 206);
     const thumb1 = await (await fetch(url + '/api/frame?id=' + a.id + '&t=0.35')).arrayBuffer();
@@ -134,3 +144,20 @@ test(
     assert.equal((await api('works')).length, 0);
   },
 );
+
+test('reference rhythm spans adjacent windows without mixing shots or inventing flash cuts', async () => {
+  const { createPlanner, describeShots } = await import('../core/planner.mjs');
+  const describe = async (m, _, reference, signal) => describeShots(m,
+    reference ? {
+      shots: [{ start: 0, end: 7, kind: 'start' }, { start: 7, end: 8, kind: 'transition' },
+              { start: 8, end: 9, kind: 'cut' }],
+      cuts: [0, 7, 8], flashes: [8.12],
+    } : {
+      shots: [{ start: 0, end: 9, motion: 0 }], cuts: [0],
+    }, reference, signal, async () => new Uint8Array(224 * 224 * 3), async () => [1]);
+  const plan = createPlanner({ load: async () => {}, describe });
+  const draft = await plan({ ids: ['original'], ref: 'ref', mode: 2, ratio: '4:5', effect: 'match', limit: 0 },
+    async (id) => ({ id, name: id, type: 'video', sourceDuration: 9 }), null, () => {}, new AbortController().signal);
+  assert.deepEqual(draft.clips.map((c) => [c.start, c.duration, c.effect]), [[0, 7, 'cut'], [7, 1, 'fade'], [8, 1, 'whip']]);
+  assert.equal(draft.referenceShots.length, 3);
+});

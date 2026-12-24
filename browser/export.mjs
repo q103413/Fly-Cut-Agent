@@ -12,6 +12,7 @@ import {
 } from 'mediabunny';
 import { asset, makeCanvas, cover, videoSink, breathe } from './media.mjs';
 import { toOpenReel } from '../reel/bridge.mjs';
+import { motion } from '../core/motion.mjs';
 import { effects, sizes } from '../core/planner.mjs';
 
 const fps = 25,
@@ -40,7 +41,7 @@ function validate(plan) {
     )
       throw Error('镜头时间超出素材范围，请检查入点和时长');
     frames += count;
-    return { ...m, start, duration: count / fps, count, effect: c.effect };
+    return { ...m, start, duration: count / fps, count, effect: c.effect, intro: motion(c.effect, count, fps, plan.intensity) };
   });
   if (frames > fps * 60) throw Error('总时长不能超过 60 秒');
   return {
@@ -49,6 +50,7 @@ function validate(plan) {
     height: plan.height,
     fps,
     muted: !!plan.muted,
+    intensity: plan.intensity,
     clips,
     frames,
   };
@@ -104,7 +106,7 @@ async function* images(v, c, width, height) {
 // Use the same 25 fps timeline as the portable OpenReel project.
 function paint(ctx, bg, frame, c, index, i) {
   const { width: w, height: h } = ctx.canvas;
-  const intro = Math.max(1, Math.round(Math.min(0.48 * fps, c.count * 0.48)));
+  const { frames: intro, zoom, degrees, arc } = c.intro;
   if (c.effect === 'cut' || i >= intro) {
     ctx.drawImage(frame, 0, 0, w, h);
     return;
@@ -123,13 +125,18 @@ function paint(ctx, bg, frame, c, index, i) {
   if (c.effect === 'fade') {
     ctx.globalAlpha = t;
     ctx.drawImage(frame, 0, 0);
+  } else if (c.effect === 'zoom') {
+    const k = zoom * r;
+    ctx.drawImage(frame, -w * k / 2, -h * k / 2, w * (1 + k), h * (1 + k));
+  } else if (c.effect === 'whip') {
+    ctx.drawImage(frame, s * w * r, 0);
   } else {
     const flying = c.effect === 'fly';
     ctx.translate(
       w / 2 + (flying ? s * 1.04 * w * r : 0),
-      h / 2 + (flying ? 0.16 * h * Math.sin(Math.PI * t) : 0),
+      h / 2 + (flying ? arc * h * Math.sin(Math.PI * t) : 0),
     );
-    ctx.rotate((s * r * (flying ? 12 : 160) * Math.PI) / 180);
+    ctx.rotate((s * r * degrees * Math.PI) / 180);
     ctx.drawImage(frame, -w / 2, -h / 2);
   }
   ctx.restore();
@@ -193,7 +200,7 @@ export async function render(draft, progress, signal) {
           progress(
             (tick / frames) * 0.98,
             '在浏览器合成 ' + ext.toUpperCase() + ' · 第 ' + (index + 1) + ' / ' + clips.length + ' 个镜头',
-            c.id,
+            c.id, index,
           );
           await breathe();
         }

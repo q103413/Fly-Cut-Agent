@@ -78,16 +78,34 @@ export async function inspect(path, id, name, size, thumb) {
   return m;
 }
 async function describe(m, cache, reference = false, signal) {
-  const key = join(cache, m.id + (reference ? '-ref' : '-src') + '.features');
+  const file = m.id + (reference ? '-ref3' : '-src2') + '.features';
+  if (reference && /^r[0-2]$/.test(m.id)) {
+    try {
+      return JSON.parse(await readFile(join(root, 'models', file), 'utf8'));
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+    }
+  }
+  const key = join(cache, file);
   try {
     return JSON.parse(await readFile(key, 'utf8'));
   } catch {}
   const still = m.type === 'image';
   const stats = still
     ? { shots: [{ start: 0, end: 60, motion: 0 }], cuts: [0] }
-    : await analyze(m.path, { signal });
+    : await analyze(m.path, { signal, reference });
   const result = await describeShots(m, stats, reference, signal, frame, net.embed);
   await writeFile(key, JSON.stringify(result));
   return result;
+}
+// Run in the container build only. No uploads or account data are used.
+export async function precomputeReferences() {
+  const cache = join(root, 'models');
+  await net.load(cache);
+  for (const [i, sourceDuration] of [8, 5, 5.6].entries()) {
+    const id = 'r' + i;
+    const m = { id, type: 'video', sourceDuration, path: join(root, 'public', id + '.webm') };
+    await describe(m, cache, true);
+  }
 }
 export const plan = createPlanner({ load: () => net.load(join(root, 'models')), describe, frame });

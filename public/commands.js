@@ -62,7 +62,7 @@ function changePlan(plan, input) {
       });
       continue;
     }
-    const fx = /取消特效|不要特效|直接切|硬切|去掉特效/.test(s)
+    const fx = /推近|推进|缩放|变焦/.test(s) ? 'zoom' : /甩镜|横移/.test(s) ? 'whip' : /取消特效|不要特效|直接切|硬切|去掉特效/.test(s)
       ? 'cut'
       : /飞入|飞进/.test(s)
         ? 'fly'

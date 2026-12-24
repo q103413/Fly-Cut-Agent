@@ -8,7 +8,7 @@ import {summarize} from './summarize.mjs';
 const fps = 25, maxSeconds = 600;
 const frameSize = THUMB * THUMB;
 
-export async function analyze(file, {signal, ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg'} = {}) {
+export async function analyze(file, {signal, reference = false, ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg'} = {}) {
   if (!isAbsolute(file) || !(await stat(file)).isFile()) throw new Error('请传入本地视频文件的完整路径');
   const input = signatureCollector();
   // Sample on presentation time for variable frame rate footage. Avoid fetching external media.
@@ -17,7 +17,7 @@ export async function analyze(file, {signal, ffmpeg = process.env.FFMPEG_PATH ||
     '-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,flv,mpeg,mpegts,asf,ogg,mxf,h264,hevc',
     '-threads', '2', '-i', file, '-map', '0:v:0', '-an', '-sn', '-dn',
     '-vf', `setpts=PTS-STARTPTS,fps=${fps},scale=${THUMB}:${THUMB}:flags=area,format=gray`,
-    '-frames:v', String(maxSeconds * fps + 1), '-threads', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:1'
+    '-frames:v', String(reference ? 60 * fps : maxSeconds * fps + 1), '-threads', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:1'
   ], {shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], signal, timeout: 180000, killSignal: 'SIGKILL'});
   let pending = Buffer.alloc(0), error = '';
   processVideo.stderr.on('data', chunk => { error = (error + chunk).slice(-500); });

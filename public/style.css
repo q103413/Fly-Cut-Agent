@@ -389,35 +389,41 @@ dialog::backdrop {
 }
 #stage {
   position: relative;
-  height: 245px;
-  overflow: hidden;
-  background: radial-gradient(#8e6aff44, transparent 70%);
+  isolation: isolate;
+  height: 222px;
+  background: radial-gradient(ellipse, #e4ddff, transparent 70%);
   display: grid;
   place-items: center;
 }
 #stage img {
   position: absolute;
-  width: 110px;
-  height: 75px;
+  width: min(38%, 184px);
+  aspect-ratio: 1.48;
   object-fit: cover;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 3px solid white;
-  animation: fly 2s infinite both;
-  box-shadow: 0 6px 16px #4c28933d;
+  box-shadow: 0 12px 30px #39267333;
+  z-index: calc(5 - var(--depth));
+  transform: translateX(calc(var(--offset) * 21%)) rotate(calc(var(--offset) * 9deg)) scale(calc(1 - var(--depth) * .12));
+  filter: brightness(calc(1 - var(--depth) * .14));
+  animation: floatIn .36s ease-out both;
 }
-@keyframes fly {
-  0% {
-    transform: translate(-265px, 80px) rotate(-34deg) scale(0.45);
-    opacity: 0;
-  }
-  45% {
-    transform: translate(0, -30px) rotate(8deg) scale(1.35);
-    opacity: 1;
-  }
-  100% {
-    transform: translate(260px, 55px) rotate(40deg) scale(0.4);
-    opacity: 0;
-  }
+#stage.scanning::after {
+  content: '';
+  position: absolute;
+  width: min(38%, 184px);
+  height: 2px;
+  background: #e8ffff;
+  box-shadow: 0 1px 10px #73f7ff, 0 2px 20px #6445ff;
+  z-index: 6;
+  animation: scan 1.35s infinite ease-in-out alternate;
+}
+@keyframes floatIn {
+  from { opacity: 0; translate: 0 -28px; }
+}
+@keyframes scan {
+  from { transform: translateY(-45px); }
+  to { transform: translateY(45px); }
 }
 progress {
   width: 100%;
@@ -999,4 +1005,36 @@ dialog p {
   .model-box {
     padding-bottom: 12px;
   }
+}
+
+.rhythm {
+  color: #5843b8;
+  font-size: 13px;
+  margin: 8px 0;
+}
+.rhythm summary { cursor: pointer; }
+.rhythm div { display: flex; overflow-x: auto; gap: 6px; padding: 8px 0; }
+.rhythm span { flex: none; padding: 6px 10px; line-height: 1.6; background: #f3f0ff; border-radius: 8px; }
+#library .row { gap: 6px; }
+#library .row button { min-width: 30px; font-size: 17px; color: #5843b8; }
+button:disabled, select:disabled, #library .row button:disabled { opacity: .45; cursor: default; }
+footer { column-gap: 14px; }
+footer > label { flex: 1; min-width: max-content; justify-content: space-between; gap: 6px; }
+footer > label select { flex: 1; }
+footer .primary { min-width: 166px; }
+@media (min-width: 951px) and (max-width: 1200px) {
+  footer > label { flex-direction: column; align-items: stretch; }
+  footer .primary { align-self: end; }
+}
+@media (max-width: 950px) {
+  footer > label { flex-basis: 45%; }
+}
+@media (max-width: 495px) {
+  footer > label { flex-direction: column; align-items: stretch; min-width: 0; }
+  footer > label select { width: 100%; }
+  #library .row button { padding: 4px; min-width: 23px; }
+  #stage { height: 160px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #stage.scanning::after { display: none; }
 }

@@ -14,7 +14,7 @@ if (pageEngine) {
 }
 if (hosted) {
   document.querySelector('.avatar').textContent = '香港';
-  document.querySelector('.sub').textContent = '素材将上传至香港服务器，确认剪辑方案后即可合成影片';
+  document.querySelector('.sub').textContent = '素材和作品保存在香港服务器，登录此工作台的用户共享作品';
 }
 const $ = (id) => document.getElementById(id),
   dlg = $('modal'),
@@ -51,8 +51,8 @@ const labels = [
   '极速狂飙',
   '夏日派对',
 ];
-const presets = ['fly', 'spin', 'fade', 'cut'],
-  fxLabels = ['弧线飞入', '旋转入场', '交叉淡化', '直接切换'];
+const presets = ['fly', 'spin', 'fade', 'cut', 'zoom', 'whip'],
+  fxLabels = ['弧线飞入', '旋转入场', '交叉淡化', '直接切换', '快速推近', '横向甩镜'];
 const esc = (v) =>
   String(v).replace(
     /[&<>"']/g,
@@ -128,6 +128,15 @@ function drop(id, upload) {
     loadFiles([...e.dataTransfer.files], upload);
   };
 }
+function moveAsset(index, delta) {
+  if (index + delta < 0 || index + delta >= assets.length) return;
+  const top = document.querySelector('.list').scrollTop;
+  assets.splice(index + delta, 0, assets.splice(index, 1)[0]);
+  library();
+  const list = document.querySelector('.list');
+  list.scrollTop = top;
+  list.children[index + delta].scrollIntoView({ block: 'nearest' });
+}
 function library() {
   $('count').textContent = assets.length ? assets.length + ' 个素材' : '最多 24 个';
   $('library').innerHTML = assets.length
@@ -147,7 +156,10 @@ function library() {
             a.sourceWidth +
             ' × ' +
             a.sourceHeight +
-            '</small></span><button title="移出列表" onclick="assets.splice(' +
+            '</small></span>' +
+            '<button aria-label="上移素材" ' + (i ? '' : 'disabled') + ' onclick="moveAsset(' + i + ',-1)">↑</button>' +
+            '<button aria-label="下移素材" ' + (i < assets.length - 1 ? '' : 'disabled') + ' onclick="moveAsset(' + i + ',1)">↓</button>' +
+            '<button title="移出列表" onclick="assets.splice(' +
             i +
             ',1);library()">×</button></div>',
         )
@@ -219,8 +231,16 @@ function reuse(i) {
   refUrl = pageEngine ? pageEngine.referenceURL(ref.id) : '/api/reference?id=' + ref.id;
   mode(2);
 }
+$('fx').onchange = () => {
+  const effect = $('fx').value;
+  $('intensity').disabled = effect === 'cut';
+  $('fx').title = effect === 'match' ? '硬切保持直切，渐变用淡化，镜头开头的闪变用甩镜近似' : '';
+};
 function mode(n) {
   tab = n;
+  $('matchFx').disabled = $('matchFx').hidden = !n;
+  if (!n && $('fx').value === 'match') $('fx').value = 'fly';
+  $('fx').onchange();
   const el = $('styles');
   document.querySelectorAll('.tabs button').forEach((b, i) => {
     b.classList.toggle('on', i === n);
@@ -270,7 +290,7 @@ function mode(n) {
     '</div>';
   if (n)
     el.innerHTML +=
-      '<div class="with-video"><video controls playsinline muted loop src="' +
+      '<div class="with-video"><video controls playsinline muted loop poster="' + poster('p' + (indices[1] + 6)) + '" src="' +
       (pageEngine ? pageEngine.sampleURL('r' + indices[1]) : 'r' + indices[1] + '.webm') +
       '"></video><p><b>' +
       labels[indices[1] + 6] +
@@ -330,13 +350,18 @@ function help() {
       (hosted
         ? '<p>本工作台由香港服务器处理素材。能登录此工作台的人可以查看、导出和删除全部作品。</p>'
         : '<p>素材和作品都保存在本机。</p>') +
-      '<p>一般视频请使用 MP4 或 WebM，单文件最多 1 GB、10 分钟。浏览器无法播放的参考片仍可由 FFmpeg 分析。</p><p>预设按场景模板选择镜头。参考模式分析前 60 秒内最多 36 个有效镜头，匹配内容、明暗和运动强度。素材不够长时会缩短成片。</p><p>在方案里可以调整顺序、截取区间和转场。确认后才会渲染 MP4。OpenReel 工程需保留原素材以便重新链接。</p><p>「模型设置」可保存多个兼容 Chat Completions 的模型。每次可在「剪辑模型」中选择。选用外部模型会发送剪辑要求和镜头参数，缩略图需单独勾选。调用失败会标明原因并保留内置方案。</p><p>短指令支持按序号调整镜头，如「删除第2段」「第3段移到开头」「第1段改成2秒」「全部淡入」「静音」。多条以逗号分隔，按修改后的顺序执行。</p><p>移出工作台不会删除已保存的副本。清理缓存会删除本应用保存的全部素材副本，历史 MP4 仍可观看。</p><div class="buttons"><button onclick="purge()">清理素材缓存</button><button class="primary" onclick="closeBox()">知道了</button></div>',
+      '<p>一般视频请使用 MP4 或 WebM，单文件最多 1 GB、10 分钟。浏览器无法播放的参考片仍可由 FFmpeg 分析。</p><p>预设按场景模板选择镜头。参考模式分析前 60 秒内最多 36 个有效镜头，匹配内容、明暗和运动强度。素材不够长时会缩短成片。</p><p>在方案里可以调整顺序、截取区间和转场。选「跟随参考」会近似匹配硬切、渐变和闪变。默认确认后渲染 MP4，也可在执行方式中选择自动合成。OpenReel 工程需保留原素材以便重新链接。</p><p>「模型设置」可保存多个兼容 Chat Completions 的模型。每次可在「剪辑模型」中选择。选用外部模型会发送剪辑要求和镜头参数，缩略图需单独勾选。调用失败会标明原因并保留内置方案。</p><p>短指令支持按序号调整镜头，如「删除第2段」「第3段移到开头」「第1段改成2秒」「全部淡入」「静音」。多条以逗号分隔，按修改后的顺序执行。</p><p>移出工作台不会删除已保存的副本。清理缓存会删除本应用保存的全部素材副本，历史 MP4 仍可观看。</p><div class="buttons"><button onclick="purge()">清理素材缓存</button><button class="primary" onclick="closeBox()">知道了</button></div>',
   );
 }
 async function purge() {
   if (loading || !confirm('清空全部原素材缓存及分析结果？历史作品将无法直接重新剪辑，已导出的文件不受影响。'))
     return;
-  await api('clear', {});
+  try {
+    await api('clear', {});
+  } catch (e) {
+    closeBox();
+    return msg(e.message);
+  }
   assets = [];
   ref = null;
   draft = null;
@@ -349,25 +374,59 @@ async function purge() {
 }
 function progressView(media, rendering) {
   show(
-    '<h2>' +
-      icon('spark', 24) +
-      (rendering ? '正在合成影片' : 'AI 正在剪辑') +
-      '<small id="percent" class="right">0%</small></h2><div id="stage">' +
-      media
-        .slice(0, 7)
-        .map(
-          (m, i) =>
-            '<img src="' +
-            poster(m.id) +
-            '" style="animation-delay:-' +
-            i * 0.36 +
-            's;animation-duration:2.7s" alt="">',
-        )
-        .join('') +
-      '</div><div class="strip">' +
-      media.map((m) => '<img data-id="' + m.id + '" alt="" src="' + poster(m.id) + '">').join('') +
-      '</div><p id="tasktext" role="status">准备中</p><progress id="meter" max="1" value="0"></progress><div class="buttons"><button id="canceljob" onclick="cancelJob()">取消任务</button></div>',
+    '<h2>' + icon('spark', 24) + (rendering ? '正在合成影片' : 'AI 正在剪辑') +
+      '<small id="percent" class="right">0%</small></h2><div id="stage"></div>' +
+      '<div class="strip" id="progressStrip"></div><p id="tasktext" role="status">准备中</p>' +
+      '<progress id="meter" max="1" value="0"></progress>' +
+      '<div class="buttons"><button id="canceljob" onclick="cancelJob()">取消任务</button></div>',
   );
+  const stage = $('stage'), strip = $('progressStrip');
+  const thumbs = (items) => items.map((m) => {
+    const image = new Image();
+    image.src = poster(m.id);
+    image.dataset.id = m.id;
+    image.alt = '';
+    return image;
+  });
+  strip.replaceChildren(...thumbs(media));
+  let last = -1;
+  function highlight(index, complete) {
+    if (index === last && !complete) return;
+    last = index;
+    const items = Array.from(strip.children);
+    items.forEach((img, i) => img.classList.toggle('lit', complete || i <= index));
+    const start = Math.max(0, Math.min(index - 2, items.length - 5));
+    const cards = items.slice(start, start + 5).map((img, i) => {
+      const card = img.cloneNode();
+      const d = start + i - index;
+      card.style.setProperty('--offset', d);
+      card.style.setProperty('--depth', Math.abs(d));
+      card.className = d === 0 ? 'focus' : '';
+      return card;
+    });
+    stage.replaceChildren(...cards);
+    stage.classList.toggle('scanning', !rendering && !complete);
+    if ((!rendering && !complete) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const active = stage.querySelector('.focus');
+    const from = stage.getBoundingClientRect(), to = items[index].getBoundingClientRect();
+    const dx = to.x + to.width / 2 - from.x - from.width / 2;
+    const dy = to.y + to.height / 2 - from.y - from.height / 2;
+    active.animate([
+      { transform: 'translateY(-28px) scale(.75)', opacity: 0 },
+      { transform: 'none', opacity: 1, offset: 0.42 },
+      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.2)', opacity: 0.25 },
+    ], { duration: 420, easing: 'ease-in-out' });
+  }
+  highlight(0, false);
+  return (result) => {
+    $('meter').value = result.value;
+    $('percent').textContent = Math.round(result.value * 100) + '%';
+    $('tasktext').textContent = result.done ? (rendering ? '合成完成' : '镜头已排入时间线') : result.label;
+    if (result.done && !rendering) strip.replaceChildren(...thumbs(result.result.clips));
+    const index = rendering ? result.index : media.findIndex((m) => m.id === result.focus);
+    if (result.done) highlight(strip.children.length - 1, true);
+    else if (index >= 0) highlight(index, false);
+  };
 }
 async function cancelJob() {
   if (!jobID) return;
@@ -375,12 +434,12 @@ async function cancelJob() {
   $('tasktext').textContent = '停止中…';
   await api('cancel', { id: jobID }).catch(() => {});
 }
-async function run(action, body) {
+async function run(action, body, auto = false) {
   if (jobID || loading) return;
   const rendering = action === 'render';
   jobID = 'starting';
   msg('');
-  progressView(rendering ? body.clips.map((c) => body.media.find((m) => m.id === c.id)) : assets, rendering);
+  const updateProgress = progressView(rendering ? body.clips.map((c) => body.media.find((m) => m.id === c.id)) : assets, rendering);
   $('canceljob').disabled = true;
   try {
     jobID = (await api(action, body)).id;
@@ -388,16 +447,10 @@ async function run(action, body) {
     while (true) {
       const result = await api('job?id=' + jobID);
       if (result.error) throw Error(result.error);
-      $('meter').value = result.value;
-      $('percent').textContent = Math.round(result.value * 100) + '%';
-      $('tasktext').textContent = result.label;
-      document
-        .querySelectorAll('.strip img')
-        .forEach((im, i) =>
-          im.classList.toggle('lit', result.focus === im.dataset.id || i < result.value * body.clips?.length),
-        );
+      updateProgress(result);
       if (result.done) {
-        await wait(250);
+        $('canceljob').disabled = true;
+        await wait(matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 430);
         jobID = null;
         if (rendering) {
           finished(result.result);
@@ -406,10 +459,12 @@ async function run(action, body) {
         draft = result.result;
         undo = [];
         lastAction = '';
+        $('resume').hidden = false;
+        if (auto && draft.planning?.mode !== 'fallback') return run('render', draft);
         edit();
         return;
       }
-      await wait(310);
+      await wait(pageEngine ? 100 : 260);
     }
   } catch (e) {
     jobID = null;
@@ -437,9 +492,10 @@ function begin() {
     choice: indices[tab],
     ratio: $('ratio').value,
     limit: +$('lengths').value,
-    effect: presets[$('fx').selectedIndex],
+    effect: $('fx').value,
+    intensity: $('intensity').value,
     assist: selectedAssistant(),
-  });
+  }, $('execution').value === 'auto');
 }
 function alter(fn, s = '') {
   const top = dlg.querySelector('.shotlist')?.scrollTop || 0;
@@ -478,6 +534,14 @@ function setClip(i, k, v) {
 function move(i, delta) {
   alter(() => draft.clips.splice(i + delta, 0, draft.clips.splice(i, 1)[0]));
 }
+function referenceSummary(shots) {
+  if (!shots?.length) return '';
+  const titles = { start: '开场', transition: '渐变', cut: '硬切', flash: '闪变' };
+  return '<details class="rhythm"><summary>查看参考片节奏 · ' + shots.length + ' 个镜头</summary><div>' +
+    shots.map((s, i) => '<span>' + (i + 1) + ' · ' + (titles[s.kind] || '切换') + '<br>' +
+      s.start.toFixed(2) + '–' + s.end.toFixed(2) + ' 秒</span>').join('') +
+    '</div><small>跟随参考时，硬切保持直切，渐变用淡化，闪变用甩镜近似。参考片不参与合成。</small></details>';
+}
 function edit() {
   dlg.querySelector('video')?.pause();
   const p = draft;
@@ -506,6 +570,7 @@ function edit() {
       '<p>' +
       esc(p.note) +
       '。可修改入点、时长和效果，确认后合成。</p>' +
+      referenceSummary(p.referenceShots) +
       strip +
       '<div class="shotlist">' +
       p.clips

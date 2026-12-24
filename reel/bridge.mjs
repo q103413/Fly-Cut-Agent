@@ -2,6 +2,7 @@
  * FlyCut -> OpenReel's portable edit format. Times are in seconds.
  * The bundled upstream serializer makes the final schema and integrity checks.
  */
+import { effects, motion } from '../core/motion.mjs';
 import { createPortableEdit, parsePortableEdit } from './openreel-core.mjs';
 
 const MAIN = 'flycut-v1';
@@ -100,7 +101,7 @@ function underlay(background, source, intro, offset, index) {
   background.clips.push(item);
 }
 
-function animate(shot, effect, index, frames, { width, height, fps }) {
+function animate(shot, effect, index, { frames, zoom, degrees, arc }, { width, height, fps }) {
   const sign = index % 2 ? 1 : -1;
   const add = (property, frame, value, easing = 'linear') =>
     shot.keyframes.push({
@@ -113,15 +114,23 @@ function animate(shot, effect, index, frames, { width, height, fps }) {
   if (effect === 'fade') {
     add('opacity', 0, 0);
     add('opacity', frames, 1);
+  } else if (effect === 'zoom') {
+    for (const axis of ['scale.x', 'scale.y']) {
+      add(axis, 0, 1 + zoom, 'easeOutQuad');
+      add(axis, frames, 1);
+    }
+  } else if (effect === 'whip') {
+    add('position.x', 0, sign * width, 'easeOutQuad');
+    add('position.x', frames, 0);
   } else {
-    add('rotation', 0, sign * (effect === 'spin' ? 160 : 12), 'easeOutQuad');
+    add('rotation', 0, sign * degrees, 'easeOutQuad');
     add('rotation', frames, 0);
     if (effect === 'fly') {
       add('position.x', 0, sign * 1.04 * width, 'easeOutQuad');
       add('position.x', frames, 0);
       // Store the vertical arc on the same frame clock as the output video.
       for (let n = 0; n <= frames; n++) {
-        add('position.y', n, 0.16 * height * Math.sin((n * Math.PI) / frames));
+        add('position.y', n, arc * height * Math.sin((n * Math.PI) / frames));
       }
     }
   }
@@ -144,7 +153,7 @@ export function toOpenReel(plan) {
     const source = { ...library.get(ref.id), ...ref };
     const { id, type, start = 0, duration, effect = 'cut' } = source;
     if (!id || !source.name || !['video', 'image'].includes(type)) throw new Error('无效的素材引用');
-    if (!['cut', 'fly', 'spin', 'fade'].includes(effect)) throw new Error('暂不支持这种转场');
+    if (!effects.includes(effect)) throw new Error('暂不支持这种转场');
     if (![start, duration].every(Number.isFinite) || start < 0 || duration <= 0)
       throw new Error('无效的镜头时间');
     let asset = assets.get(id);
@@ -177,10 +186,11 @@ export function toOpenReel(plan) {
     const nextFrame = Math.max(outputFrames + 1, Math.round((cursor + duration) * fps));
     const frameCount = nextFrame - outputFrames;
     outputFrames = nextFrame;
-    const frames = Math.max(1, Math.round(Math.min(0.48 * fps, frameCount * 0.48)));
     if (effect !== 'cut' && frameCount > 2) {
-      animate(shot, effect, index, frames, plan);
-      underlay(background, previous ?? { clip: shot, image }, frames / fps, cursor, index);
+      const intro = motion(effect, frameCount, fps, plan.intensity);
+      animate(shot, effect, index, intro, plan);
+      if (effect !== 'zoom')
+        underlay(background, previous ?? { clip: shot, image }, intro.frames / fps, cursor, index);
     }
     main.clips.push(shot);
     previous = { clip: shot, image };

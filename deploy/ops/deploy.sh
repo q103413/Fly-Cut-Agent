@@ -193,7 +193,10 @@ chmod 444 Caddyfile
 "${edgecmd[@]}" -v "$state/Caddyfile:/etc/caddy/Caddyfile:ro,z" "$caddy" validate --config /etc/caddy/Caddyfile --adapter caddyfile
 docker network create --driver bridge --label "io.flycut.hk.release=$rid" "$net" >/dev/null
 common=(--label "io.flycut.hk.release=$rid" --network "$net" --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs '/tmp:rw,nosuid,nodev,size=128m,mode=1777' --log-driver local --log-opt max-size=10m --log-opt max-file=3 --pids-limit 256)
-docker run -d --init "${common[@]}" --name "$newapp" --network-alias flycut-backend \
+limits=()
+if [[ -n ${FLYCUT_CPUS:-} ]]; then limits+=(--cpus="$FLYCUT_CPUS"); fi
+if [[ -n ${FLYCUT_MEMORY:-} ]]; then limits+=(--memory="$FLYCUT_MEMORY"); fi
+docker run -d --init "${common[@]}" "${limits[@]}" --name "$newapp" --network-alias flycut-backend \
   -e FLYCUT_DOCKER=1 -e FLYCUT_GATEWAY_HOST="$ip" -e FLYCUT_GATEWAY_KEY=/opt/app/gateway.key \
   -v "$state/internal.key:/opt/app/gateway.key:ro,z" -v "$base/$data:/data:$access,z" "$tag" >newapp.id
 ok=0
