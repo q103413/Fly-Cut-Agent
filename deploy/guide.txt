@@ -1,5 +1,7 @@
-FlyCut 香港服务器版   /   Windows 部署说明
+FlyCut Node.js 与 FFmpeg 服务器渲染版 · Windows 部署说明
 目标主机为 @@TARGET_IP@@，SSH 用户为 root，默认端口为 22。
+
+本说明对应 FlyCut-HK-Deploy.zip。需要素材留在访客浏览器中时，请使用 FlyCut-HK-Go.zip，参见该包内的独立说明。两者的模型和作品不会自动互相迁移。
 
 先做准备
 
@@ -13,7 +15,7 @@ FlyCut 香港服务器版   /   Windows 部署说明
 
 1. 可先运行 Status-Windows.cmd 查看当前容器。运行 Deploy-Windows.cmd 后，按提示在 SSH 窗口输入新密码。上传和执行可能各询问一次，输入时不回显。支持已有的 SSH 密钥。端口不同可在 PowerShell 中运行 .\FlyCut-HK.ps1 -Action Deploy -SshPort 你的端口号。
 2. 核对屏幕列出的容器。脚本识别 Compose 项目 ai-studio、ai-studio-saas，及 ai-studio-frontend、ai-studio-api、ai-studio-mysql、ai-studio-redis 四个容器名。仅处理当前运行的实例。
-3. 其他容器需要停用时，照屏幕输入确切名称，使用空格分隔。仅按回车会保留未识别的服务。留意 80 或 443 端口的旧网关。如果它同时承载其他域名，停掉它也会中断其他站点。请不要关闭 SSH 管理、监控或仍在使用的基础服务。
+3. 其他容器需要停用时，照屏幕输入确切名称，使用空格分隔。仅按回车会保留未识别的服务。留意 80 或 443 端口的旧网关。例如 nginx 容器占用这两个端口且可以停用时，输入 nginx。如果它同时承载其他域名，停掉它也会中断其他站点。请不要关闭 SSH 管理、监控或仍在使用的基础服务。
 4. 如果系统级 Nginx、OpenResty、Apache 或 Caddy 正在占用网站端口，会单独显示服务名。输入该服务名才会停止服务并暂停原有自启动，否则取消。没有操作系统服务冲突时不会询问此项。
 5. 脚本构建镜像并在隔离的临时目录试剪。检查通过后才停止选定的容器，启动公开网关。旧容器会等待正常退出，不强制删除。切换时申请或复用 HTTPS 证书，检查最多约 3 分钟。请保持窗口开启。
 6. 看到网站密码后妥善保存。Windows 会验证外部 HTTPS 是否返回 FlyCut 登录要求。通过后打开 https://@@TARGET_IP@@/ 。网站用户名是 flycut，使用本次生成的独立密码。请勿在网页输入 SSH 或 root 密码。遇到证书警告时停止登录。
@@ -30,7 +32,7 @@ FlyCut 香港服务器版   /   Windows 部署说明
 
 访问范围
 
-• HTTP 首页将跳转至 HTTPS。Caddy 向 Let's Encrypt 申请公开的短期 IP 证书并管理续期。需要持续保持 80 端口可用于验证。只有 HTTPS 网关对外提供剪辑界面，应用容器没有对外映射的端口。
+• HTTP 首页将跳转至 HTTPS。未登录访问时应返回 401，并带有 X-FlyCut-Gateway 值 hk1。Caddy 向 Let's Encrypt 申请公开的短期 IP 证书并管理续期。需要持续保持 80 端口可用于验证。只有 HTTPS 网关对外提供剪辑界面，应用容器没有对外映射的端口。
 • 这是单工作台版本。共享网站密码的人能查看、修改或删除同一套素材与作品。不要把密码发到公开频道。视频将保存在香港服务器上。
 • 如果动态登录密码遗失，使用 root 连接服务器后，在私密终端执行下面的命令。不要分享屏幕输出。
   cat "/opt/flycut-hk/releases/$(cat /opt/flycut-hk/active)/web-password"

@@ -1,0 +1,7 @@
+FROM scratch
+COPY ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY caddy /usr/bin/caddy
+COPY LICENSE /usr/share/doc/caddy/LICENSE
+ENV HOME=/tmp XDG_CONFIG_HOME=/config XDG_DATA_HOME=/data
+USER 1000:1000
+ENTRYPOINT ["/usr/bin/caddy"]

@@ -1,6 +1,17 @@
 'use strict';
+const pageEngine = window.FlyCutBrowser;
 const hosted = document.body.dataset.hosted === 'true';
 const mediaHome = hosted ? '服务器' : '本机';
+if (pageEngine) {
+  document.body.classList.add('in-browser');
+  document.querySelector('.avatar').textContent = '浏览器版';
+  document.querySelector('.sub').textContent = '素材在此设备上处理，关闭页面前请下载成片';
+  if (!globalThis.VideoEncoder || !globalThis.VideoDecoder) {
+    document.querySelector('.sub').textContent =
+      '当前环境缺少 WebCodecs。请下载文件，用新版 Chrome 或 Edge 直接打开。';
+    document.querySelector('.sub').classList.add('unsupported');
+  }
+}
 if (hosted) {
   document.querySelector('.avatar').textContent = '香港';
   document.querySelector('.sub').textContent = '素材将上传至香港服务器，确认剪辑方案后即可合成影片';
@@ -49,12 +60,16 @@ const esc = (v) =>
   );
 const wait = (n) => new Promise((r) => setTimeout(r, n));
 const total = (p) => p.clips.reduce((a, c) => a + c.duration, 0).toFixed(2);
-const poster = (id) =>
-  /^p\d$/.test(id) ? id[1] + '.jpg' : /^r\d$/.test(id) ? +id[1] + 6 + '.jpg' : '/thumb/' + id + '.jpg';
-const preview = (c) =>
-  /^p/.test(c.id) || draft.media.find((m) => m.id === c.id)?.type === 'image'
-    ? poster(c.id)
-    : '/api/frame?id=' + c.id + '&t=' + (c.start + c.duration * 0.5).toFixed(3);
+const poster =
+  pageEngine?.poster ||
+  ((id) =>
+    /^p\d$/.test(id) ? id[1] + '.jpg' : /^r\d$/.test(id) ? +id[1] + 6 + '.jpg' : '/thumb/' + id + '.jpg');
+const preview =
+  pageEngine?.preview ||
+  ((c) =>
+    /^p/.test(c.id) || draft.media.find((m) => m.id === c.id)?.type === 'image'
+      ? poster(c.id)
+      : '/api/frame?id=' + c.id + '&t=' + (c.start + c.duration * 0.5).toFixed(3));
 let refs = [],
   assets = [],
   ref = null,
@@ -89,6 +104,7 @@ const msg = (t) => {
   notice.textContent = t;
 };
 async function api(route, body, file = false) {
+  if (pageEngine) return pageEngine.run(route, body);
   const r = await fetch(
     '/api/' + route,
     body === undefined
@@ -137,9 +153,18 @@ function library() {
         )
         .join('') +
       '</div><div class="buttons"><button class="primary" onclick="$(\'files\').click()">＋ 继续添加</button><button onclick="assets=[];library()">清空列表</button></div>'
-    : '<div class="drop" id="dropzone"><div class="fan"><img alt="" src="0.jpg"><img alt="" src="1.jpg"><img alt="" src="6.jpg"></div><button class="primary" onclick="$(\'files\').click()">' +
+    : '<div class="drop" id="dropzone"><div class="fan"><img alt="" src="' +
+      poster('p0') +
+      '"><img alt="" src="' +
+      poster('p1') +
+      '"><img alt="" src="' +
+      poster('p6') +
+      '"></div><button class="primary" onclick="$(\'files\').click()">' +
       icon('plus', 20) +
-      '上传素材</button><p>或将视频和图片拖到这里</p><small>MP4、MOV、WebM、JPG、PNG 等</small></div><button class="demo" onclick="demo()">' +
+      (pageEngine ? '选择本地素材' : '上传素材') +
+      '</button><p>或将视频和图片拖到这里</p><small>' +
+      (pageEngine ? 'MP4、WebM、JPG、PNG 等 · 无需上传' : 'MP4、MOV、WebM、JPG、PNG 等') +
+      '</small></div><button class="demo" onclick="demo()">' +
       icon('play', 15) +
       ' 使用示例素材试剪</button>';
   drop('library', false);
@@ -191,7 +216,7 @@ async function showRefs() {
 function reuse(i) {
   URL.revokeObjectURL(refUrl);
   ref = refs[i];
-  refUrl = '/api/reference?id=' + ref.id;
+  refUrl = pageEngine ? pageEngine.referenceURL(ref.id) : '/api/reference?id=' + ref.id;
   mode(2);
 }
 function mode(n) {
@@ -236,8 +261,8 @@ function mode(n) {
           ';mode(' +
           n +
           ')"><img alt="" src="' +
-          (i + n * 6) +
-          '.jpg"><strong>' +
+          poster('p' + (i + n * 6)) +
+          '"><strong>' +
           s +
           '</strong></button>',
       )
@@ -245,9 +270,9 @@ function mode(n) {
     '</div>';
   if (n)
     el.innerHTML +=
-      '<div class="with-video"><video controls playsinline muted loop src="r' +
-      indices[1] +
-      '.webm"></video><p><b>' +
+      '<div class="with-video"><video controls playsinline muted loop src="' +
+      (pageEngine ? pageEngine.sampleURL('r' + indices[1]) : 'r' + indices[1] + '.webm') +
+      '"></video><p><b>' +
       labels[indices[1] + 6] +
       '</b><br>内置风格样片 · ' +
       [8, 5, 5.6][indices[1]] +
@@ -280,7 +305,10 @@ async function loadFiles(list, isRef) {
     }
   }
   loading = false;
-  msg(errors.join(' / ') || '导入完成，素材副本已保存到' + mediaHome + '。');
+  msg(
+    errors.join(' / ') ||
+      (pageEngine ? '已在本页面读取素材，未上传原文件。' : '导入完成，素材副本已保存到' + mediaHome + '。'),
+  );
 }
 for (const id of ['files', 'reference'])
   $(id).onchange = (e) => {
@@ -288,6 +316,15 @@ for (const id of ['files', 'reference'])
     e.target.value = '';
   };
 function help() {
+  if (pageEngine)
+    return show(
+      heading('浏览器剪辑指南') +
+        '<p>选择本机视频或图片，也可以直接使用示例素材。素材不会上传，关闭或刷新页面后本次工作区会被释放。请先下载成片和工程。</p>' +
+        '<p>使用预设、内置参考或自选参考视频，参考模式分析前 60 秒中的至多 36 个有效镜头。选好比例和特效后，一键生成可调整的时间线。可用短指令「第2段移到开头」「全部淡入」微调。</p>' +
+        '<p>内置模式可完全离线。可临时配置支持浏览器跨域的对话模型，或使用 Go 网关提供的模型。外部模型会收到文字和匿名镜头参数，缩略图仅在勾选后发送。</p>' +
+        '<p>支持浏览器可解码的 MP4、MOV、WebM 和常见图片。单个视频不超过 10 分钟或 1 GB，成片不超过 60 秒。优先导出 MP4，编码器不可用时自动尝试 WebM。工程文件需保留原素材。</p>' +
+        '<div class="buttons"><button onclick="purge()">释放素材缓存</button><button class="primary" onclick="closeBox()">知道了</button></div>',
+    );
   show(
     heading('剪辑指南') +
       (hosted
@@ -580,12 +617,16 @@ async function saveEdit() {
     edit();
   }
 }
+const movieURL = (w) => (pageEngine ? w.videoURL : '/out/' + w.key + '.mp4');
 function finished(w) {
+  const video = movieURL(w);
+  const project = pageEngine ? w.projectURL : '/out/' + w.key + '.json?download';
+  const ext = pageEngine ? w.ext : 'mp4';
   show(
     heading(w.title + ' · 成片') +
-      '<video controls playsinline autoplay muted src="/out/' +
-      w.key +
-      '.mp4"></video><p>' +
+      '<video controls playsinline autoplay muted src="' +
+      video +
+      '"></video><p>' +
       w.width +
       ' × ' +
       w.height +
@@ -593,25 +634,36 @@ function finished(w) {
       total(w) +
       ' 秒 · ' +
       w.clips.length +
-      ' 个镜头</p><div class="buttons"><button onclick="edit()">继续精修</button><a href="/out/' +
-      w.key +
-      '.json?download" download>OpenReel 工程</a><a class="primary" href="/out/' +
-      w.key +
-      '.mp4?download" download>下载 MP4</a></div><p><small>工程文件需搭配原始素材使用。成片已存入「我的作品」。</small></p>',
+      ' 个镜头 · ' +
+      ext.toUpperCase() +
+      '</p><div class="buttons"><button onclick="edit()">继续精修</button><a href="' +
+      project +
+      '" download="FlyCut.openreel.json">OpenReel 工程</a><a class="primary" href="' +
+      video +
+      (pageEngine ? '' : '?download') +
+      '" download="FlyCut.' +
+      ext +
+      '">下载 ' +
+      ext.toUpperCase() +
+      '</a></div><p><small>' +
+      (pageEngine
+        ? '影片仅保留在当前页面，请在关闭前下载。工程需保留原始素材。'
+        : '工程文件需搭配原始素材使用。成片已存入「我的作品」。') +
+      '</small></p>',
   );
 }
 async function works() {
   if (jobID) return;
   historyList = await api('works');
   show(
-    heading('我的作品') +
+    heading(pageEngine ? '我的作品 · 当前页面' : '我的作品') +
       (historyList.length
         ? historyList
             .map(
               (w, i) =>
-                '<div class="row"><video style="width:78px;height:60px" preload="metadata" muted src="/out/' +
-                w.key +
-                '.mp4#t=0.1"></video><span>' +
+                '<div class="row"><video style="width:78px;height:60px" preload="metadata" muted src="' +
+                movieURL(w) +
+                '#t=0.1"></video><span>' +
                 esc(w.title) +
                 '<br><small>' +
                 new Date(w.date).toLocaleDateString() +

@@ -16,6 +16,12 @@ for cmd in docker tar curl sha256sum openssl flock tac sed awk grep sort date st
 done
 docker info >/dev/null || die '请检查本机 Docker Engine'
 [[ $(docker info -f '{{.OSType}}') == linux ]] || die '需要 Linux 容器'
+browser=0
+if [[ -f $src/app/flycut ]]; then
+  browser=1
+  [[ $(docker info -f '{{.Architecture}}') =~ ^(x86_64|amd64)$ ]] || die '浏览器版部署包需要 x86-64 Docker 主机'
+  [[ -s /etc/ssl/certs/ca-certificates.crt ]] || die '缺少系统 CA 证书包'
+fi
 [[ ! -L $base ]] || die '安装位置不能是符号链接'
 if [[ -e "$base" ]]; then
   [[ -f $base/.flycut-installation && $(stat -c %u "$base") == 0 ]] || die "$base 已存在且非本脚本管理"
@@ -80,13 +86,15 @@ while IFS= read -r id; do
   name=${name#/}
   [[ $name =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || die '存在无法识别的容器名称'
   ids[$name]=$id; projects[$name]=$project; policies[$name]=$policy; auto[$name]=$remove; swarm[$name]=$cluster; ports[$name]=$published
-  if [[ $name =~ ^ai-studio-(frontend|api|redis|mysql)$ || $project == ai-studio || $project == ai-studio-saas || ( -n $old && $release == "$old" ) ]]; then
+  if [[ -f $src/ops/take-over-nginx && $name == nginx && " $published " =~ [[:space:]](80|443)[[:space:]] ]]; then
+    selected[$name]=1
+  elif [[ $name =~ ^ai-studio-(frontend|api|redis|mysql)$ || $project == ai-studio || $project == ai-studio-saas || ( -n $old && $release == "$old" ) ]]; then
     selected[$name]=1
   else
     others+=("$name")
   fi
 done < running.ids
-printf '将停用已识别的 AI Studio / 旧版 FlyCut：%s\n' "${!selected[*]}"
+printf '计划停用的容器：%s\n' "${!selected[*]}"
 if ((${#others[@]})); then
   echo '以下服务归属不确定。请按名称选择需要一并停用的容器，特别注意占用 80/443 的网关。'
   for name in "${others[@]}"; do printf '  %s  项目 %s  发布端口 %s\n' "$name" "${projects[$name]:--}" "${ports[$name]:--}"; done
@@ -130,20 +138,49 @@ if command -v systemctl >/dev/null; then
     fi
   done
 fi
-echo '[2/6] 拉取指定版本网关并构建 FlyCut。旧站仍在运行。'
-docker image inspect "$caddy" >/dev/null 2>&1 || docker pull "$caddy"
-docker build --label "io.flycut.hk.release=$rid" -t "$tag" "$src/app"
-echo '[3/6] 使用隔离的临时目录测试上传、模拟模型接口、参考剪辑、MP4 和工程导出'
-docker run --rm --network none --no-healthcheck --init --read-only --tmpfs /tmp:rw,nosuid,nodev,size=256m,mode=1777 --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 256 "$tag" node --test --test-concurrency=1 tests/commands.test.mjs tests/full.test.mjs tests/model.test.mjs style/analyze.test.mjs render/render.test.mjs reel/bridge.test.mjs
-for sub in store certificates; do
+if ((browser)); then
+  echo '[2/6] 从本次上传的 Go 与 Caddy 程序构建镜像。旧站仍在运行。'
+  caddy="flycut-edge:$rid"
+  for context in edge app; do
+    install -m 644 /etc/ssl/certs/ca-certificates.crt "$src/$context/ca-certificates.crt"
+  done
+  docker build --network none --label "io.flycut.hk.release=$rid" -t "$caddy" "$src/edge"
+  docker build --network none --label "io.flycut.hk.release=$rid" -t "$tag" "$src/app"
+  echo '[3/6] 检查浏览器工作台、模型配置和 Go 服务。'
+  docker run --rm --network none --no-healthcheck --read-only --cap-drop ALL --security-opt no-new-privileges:true "$tag" verify
+  data=browser
+  access=ro
+  probe=(/flycut container health)
+else
+  echo '[2/6] 拉取指定版本网关并构建 FlyCut。旧站仍在运行。'
+  docker image inspect "$caddy" >/dev/null 2>&1 || docker pull "$caddy"
+  docker build --label "io.flycut.hk.release=$rid" -t "$tag" "$src/app"
+  echo '[3/6] 使用隔离的临时目录测试上传、模拟模型接口、参考剪辑、MP4 和工程导出'
+  docker run --rm --network none --no-healthcheck --init --read-only --tmpfs /tmp:rw,nosuid,nodev,size=256m,mode=1777 --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 256 "$tag" node --test --test-concurrency=1 tests/commands.test.mjs tests/full.test.mjs tests/model.test.mjs style/analyze.test.mjs render/render.test.mjs reel/bridge.test.mjs
+  data=store
+  access=rw
+  probe=(node health.mjs)
+fi
+for sub in "$data" certificates; do
   [[ ! -L $base/$sub ]] || die '数据目录异常'
   if [[ ! -d $base/$sub ]]; then install -d -o 1000 -g 1000 -m 700 "$base/$sub"; fi
 done
+if ((browser)); then
+  if [[ ! -e $base/browser/models.json ]]; then
+    install -o 1000 -g 1000 -m 600 "$src/ops/models.example.json" "$base/browser/models.json"
+  fi
+  [[ -f $base/browser/models.json && ! -L $base/browser/models.json ]] || die '模型配置路径异常'
+fi
 # Keep site credentials separate from SSH. Neither goes into the image or a docker environment variable.
 openssl rand -hex 24 >web-password
 openssl rand -hex 32 >internal.key
 chmod 600 web-password; chmod 444 internal.key
 edgecmd=(docker run --rm --network none --entrypoint /usr/bin/caddy)
+if ((browser)); then
+  for path in /tmp /data /config; do
+    edgecmd+=(--tmpfs "$path:rw,nosuid,nodev,size=16m,mode=1777")
+  done
+fi
 hash=$(tr -d '\r\n' <web-password | "${edgecmd[@]}" -i "$caddy" hash-password)
 [[ $hash == \$2* ]] || die '无法生成站点密码摘要'
 token=$(<internal.key)
@@ -158,14 +195,14 @@ docker network create --driver bridge --label "io.flycut.hk.release=$rid" "$net"
 common=(--label "io.flycut.hk.release=$rid" --network "$net" --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs '/tmp:rw,nosuid,nodev,size=128m,mode=1777' --log-driver local --log-opt max-size=10m --log-opt max-file=3 --pids-limit 256)
 docker run -d --init "${common[@]}" --name "$newapp" --network-alias flycut-backend \
   -e FLYCUT_DOCKER=1 -e FLYCUT_GATEWAY_HOST="$ip" -e FLYCUT_GATEWAY_KEY=/opt/app/gateway.key \
-  -v "$state/internal.key:/opt/app/gateway.key:ro,z" -v "$base/store:/data:rw,z" "$tag" >newapp.id
+  -v "$state/internal.key:/opt/app/gateway.key:ro,z" -v "$base/$data:/data:$access,z" "$tag" >newapp.id
 ok=0
 for n in {1..18}; do
-  if docker exec "$newapp" node health.mjs >/dev/null 2>&1; then ok=1;break;fi
+  if docker exec "$newapp" "${probe[@]}" >/dev/null 2>&1; then ok=1;break;fi
   sleep 2
 done
 if (( !ok )); then docker logs --tail 15 "$newapp"; die '新应用未通过检查'; fi
-echo '[4/6] 后端试剪成功，保存恢复清单，开始切换。'
+echo '[4/6] 新应用预检通过，保存恢复清单，开始切换。'
 : >changed.tsv
 printf '%s\n' "$rid" >"$base/.pending.tmp"; mv -f "$base/.pending.tmp" "$base/pending"
 switching=1
@@ -192,12 +229,20 @@ secure=(curl --noproxy '*' --connect-timeout 3 --max-time 5 --connect-to "$ip:44
 web_get() {
   printf 'user = "flycut:%s"\n' "$(<web-password)" | "${secure[@]}" -f -K - "https://$ip$1"
 }
+check_site() {
+  if ((browser)); then
+    web_get /api/models | grep '^\[' >/dev/null &&
+      web_get / | grep -F 'data-gateway="true"' >/dev/null
+  else
+    web_get /healthz | grep -F '"revision":"hk1"' >/dev/null &&
+      web_get / | grep -F 'FlyCut' >/dev/null
+  fi
+}
 pass=0; deadline=$((SECONDS+180))
 while ((SECONDS < deadline)); do
   if [[ $(curl --noproxy '*' --max-time 4 -so /dev/null -w '%{http_code}:%{redirect_url}' -H "Host: $ip" http://127.0.0.1/ || :) == "308:https://$ip/" ]] &&
-     [[ $("${secure[@]}" -o /dev/null -w '%{http_code}' "https://$ip/api/works" || :) == 401 ]] &&
-     web_get /healthz | grep -q '"revision":"hk1"' &&
-     web_get / | grep -q 'FlyCut'; then pass=1;break;fi
+     [[ $("${secure[@]}" -o /dev/null -w '%{http_code}' "https://$ip/" || :) == 401 ]] &&
+     check_site; then pass=1;break;fi
   sleep 3
 done
 if (( !pass )); then

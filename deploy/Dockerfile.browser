@@ -1,0 +1,7 @@
+FROM scratch
+COPY ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY flycut /flycut
+USER 1000:1000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/flycut","container","health"]
+ENTRYPOINT ["/flycut","container"]
+CMD ["serve"]

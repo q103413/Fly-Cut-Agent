@@ -13,3 +13,7 @@ dist/
 *.key
 web-password
 __pycache__/
+
+# Generated assets used by the Go service
+gateway/embed/
+gateway/flycut-server*

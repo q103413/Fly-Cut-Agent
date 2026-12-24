@@ -1,0 +1,34 @@
+FlyCut 浏览器剪辑版 · Windows 远程部署
+目标服务器 @@TARGET_IP@@，SSH 用户 root，默认端口 22。
+
+这份包用于将 FlyCut 发布到指定主机。双击本地 HTML 或运行 Go 桌面程序只会在本机打开工作台。把代码提交到 GitHub 也不会切换网站。
+
+开始前
+
+• 请先在可信终端或云控制台更换曾公开过的服务器密码。SSH 密码只在本机登录提示时输入，输入时屏幕不会显示字符。首次登录请核实 SSH 主机指纹。
+• 需要 Windows OpenSSH 的 ssh.exe 与 scp.exe。服务器需为 Linux x86-64，已安装 Docker Engine、Bash、curl、OpenSSL、flock、tar、系统 CA 证书和常规命令。部署包已含 Go 程序和 Caddy，构建镜像无需下载基础镜像。
+• 放行公网 TCP 80 与 443 到此主机，确保服务器能访问证书颁发服务。SSH 端口只需对管理电脑开放。脚本不会更改安全组或防火墙。
+• 本次会停用已识别的 AI Studio@@EXTRA_STOP@@，以及本脚本管理的上一版 FlyCut。网关承载的其他网站也会受影响。保留原容器、数据卷和挂载目录。操作前可做云盘快照，回滚只恢复服务运行状态。
+
+Windows 部署步骤
+
+1. 完整解压压缩包，在 Windows 双击 Status-Windows.cmd。核对目标、磁盘、Docker 容器和端口，脚本只读取状态。保留已登录的 SSH 窗口即可。
+2. 双击 Deploy-Windows.cmd。SSH 上传与执行是两次连接，可能提示两次密码。如有未识别的容器，输入确切名称才会一并停用，直接回车可保留。若它们占用 80 或 443，脚本会取消切换。若系统服务占用端口，先核实影响范围。
+3. 等待工作台、模型接口与网关配置检查完成。脚本收到通过结果后才停旧服务并接管 80 和 443。申请或复用可信 IP 证书时会短暂中断访问，请保持窗口开启。站内验证最长约三分钟。
+4. 看到网站账号 flycut 和独立生成的网站密码后，在私密位置保存。Windows 还会检查公网 HTTPS 登录保护。通过后浏览器打开 https://@@TARGET_IP@@/ 。HTTP 应自动跳到 HTTPS。遇到证书警告请停止登录，网页上切勿输入 SSH 密码。
+5. 选择「使用示例素材试剪」，点击「一键 AI 剪辑」和「确认并合成」，下载成片与工程。建议使用新版桌面 Chrome 或 Edge。素材、作品和剪辑记录仅在当前页面处理，刷新或关闭页面前请下载，另行保存源文件。
+
+模型与数据
+
+• 内置剪辑无需密钥。管理员可在 /opt/flycut-hk/browser/models.json 的 profiles 中配置 id、label、baseUrl、model、apiKey。baseUrl 使用可信的 HTTPS 兼容地址，保留版本路径。保持文件归属 1000:1000、权限 600，保存为 UTF-8 后刷新页面。不要把真实配置提交到 Git。
+• 在「剪辑模型」中选择网关模型。获准使用工作台的人共享同一套服务额度。网页「模型设置」用于本标签页临时直连，服务商需允许浏览器跨域请求。模型调用可能计费。默认只发送剪辑要求及镜头参数，单独勾选缩略图才会发送最多 12 张画面。
+• 从 Node.js 版切换时，不会自动迁移 /opt/flycut-hk/store 下的作品和模型。该目录继续保留。保管好服务器快照和证书目录。
+
+排障与恢复
+
+• 首页仍显示旧站时，运行 Status-Windows.cmd。查看 nginx 等旧容器是否仍占用端口，以及 active 和 pending 记录。SSH 成功只代表可以管理主机。
+• 若切换前检查失败，旧服务仍保持原状。若切换后站内 HTTPS 校验失败，脚本尝试恢复旧服务。若只有 Windows 端验证失败，先检查公网 443 入站、网络和证书，不会自动回退。
+• SSH 中断后先检查有无部署仍在运行。若存在 pending 且部署已结束，可运行 Rollback-Windows.cmd。成功发布后也可用它退回上一版。一次只回退一版，自动恢复成功后请勿重复回滚。回滚后核对旧站及数据库。
+• 查找站点密码仅在私密 root 终端执行以下命令。不要发出结果或截图。
+  cat "/opt/flycut-hk/releases/$(cat /opt/flycut-hk/active)/web-password"
+• 操作记录在 /opt/flycut-hk/releases/<版本>/changed.tsv，证书在 /opt/flycut-hk/certificates/，恢复脚本在 /opt/flycut-hk/rollback.sh。

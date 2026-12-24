@@ -26,7 +26,7 @@ try {
         exit 0
     }
     if ($Action -eq 'Status') {
-        $check = 'docker ps -a; echo -----; df -h /; echo -----; cd /opt/flycut-hk || exit 0; for file in active pending; do if test -s $file; then echo $file; cat $file; fi; done'
+        $check = 'set -e; uname -sm; docker ps -a --format ''table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}''; df -h /; if command -v ss >/dev/null; then ss -ltnp ''( sport = :80 or sport = :443 )''; fi; cd /opt/flycut-hk || exit 0; for file in active pending; do if test -s $file; then echo $file; cat $file; fi; done'
         & $ssh @common -p $SshPort -tt $target $check
         if ($LASTEXITCODE -ne 0) {throw '状态读取失败。'}
         exit 0
@@ -36,7 +36,7 @@ try {
     if ($sha -ne $expected) {throw '安装包校验失败。请重新解压原始文件。'}
     $id = [Guid]::NewGuid().ToString('N')
     $dest = '/root/.flycut-' + $id
-    Write-Host '将停用已识别的 AI Studio，并通过 80 / 443 切换到 FlyCut。保留旧容器和数据卷。'
+    Write-Host '将停用已识别的 AI Studio@@EXTRA_STOP@@，并通过 80 / 443 切换到 FlyCut。保留旧容器和数据卷。'
     Write-Host '此版本使用 Caddy 向 Let''s Encrypt 申请 IP 证书。请确保云安全组允许 80/443 入站。'
     Write-Host '上传程序包，使用密码登录时可能会分两次提示。' -ForegroundColor Cyan
     & $scp @common -P $SshPort '.\flycut-hk.tgz' ("${target}:" + $dest + '.tgz')

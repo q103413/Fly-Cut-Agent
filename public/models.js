@@ -16,7 +16,7 @@ async function refreshProfiles(selected = '') {
   modelProfiles = await api('models');
   modelSelect.replaceChildren(new Option('内置剪辑', ''));
   for (const p of modelProfiles) {
-    const item = new Option(profileName(p), p.id);
+    const item = new Option((p.managed ? '网关 · ' : '') + profileName(p), p.id);
     item.title = p.model + ' · ' + new URL(p.baseUrl).host;
     modelSelect.add(item);
   }
@@ -54,9 +54,9 @@ dlg.addEventListener('close', () => {
   if ($('keyInput')) $('keyInput').value = '';
 });
 function modelDialog(id = '') {
-  const p = modelProfiles.find((x) => x.id === id);
+  const p = modelProfiles.find((x) => x.id === id && !x.managed);
   show(
-    heading('模型设置') +
+    heading(pageEngine ? '模型设置 · 仅本次使用' : '模型设置') +
       '<div class="profile-settings">' +
       '<label>管理模型<select id="profilePicker"><option value="">＋ 新增模型</option></select></label>' +
       '<label>显示名称（选填）<input id="profileLabel" maxlength="60" placeholder="例如，电商短片"></label>' +
@@ -67,13 +67,16 @@ function modelDialog(id = '') {
       '<select id="discovered" aria-label="选择服务商模型" hidden></select>' +
       '<p id="modelFeedback" role="status"></p>' +
       '<small>支持 OpenAI 兼容的 Chat Completions 接口。请核对地址，密钥将随请求发给该服务商。测试只发送固定文字，可能计费。</small>' +
-      '<small>密钥保存在' +
-      mediaHome +
-      '的配置文件中，不会回显。能进入该工作台的人可以调用、修改或删除已保存的配置。</small>' +
+      (pageEngine
+        ? '<small>此处新增的密钥只保留在当前标签页，关闭或刷新后清除。直连需要服务商允许浏览器跨域请求。网关模型由服务器管理员维护。</small>'
+        : '<small>密钥保存在' +
+          mediaHome +
+          '的配置文件中，不会回显。能进入该工作台的人可以调用、修改或删除已保存的配置。</small>') +
       '<div class="buttons"><button id="removeProfile">删除</button><button id="checkProfile">测试连接</button><button id="cloneProfile">另存为新模型</button><button id="saveProfile" class="primary">保存并选用</button></div></div>',
     'model-dialog',
   );
-  for (const item of modelProfiles) $('profilePicker').add(new Option(profileName(item), item.id));
+  for (const item of modelProfiles.filter((x) => !x.managed))
+    $('profilePicker').add(new Option(profileName(item), item.id));
   $('profilePicker').value = p?.id || '';
   $('profilePicker').onchange = (e) => modelDialog(e.target.value);
   $('profileLabel').value = p?.label || '';

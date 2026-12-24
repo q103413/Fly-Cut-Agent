@@ -4,6 +4,7 @@
 !director.mjs
 !model.mjs
 !health.mjs
+!core/
 !vendor/
 !models/
 !public/

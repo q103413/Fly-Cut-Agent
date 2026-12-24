@@ -2,6 +2,14 @@
 
 FlyCut 直接使用了 [Agentcut Style Spy 源文件](https://github.com/deifos/Agentcut/blob/d75d6c2a777d2845322a2967bab977eeab6e1eca/packages/agentcut/src/studio/reference-measure.ts) 中的 `signatureCollector` 和 `analyzeSignatures`。该部分代码采用 MIT 许可证，版权信息见 [LICENSE.Agentcut](LICENSE.Agentcut)。
 
+## 浏览器剪辑版
+
+浏览器通过 `browser/media.mjs` 从用户选中的文件解码采样，再调用 `measure.mjs` 和 `summarize.mjs`。参考片最多分析开头 60 秒，按每秒 25 帧取样。普通素材 60 秒内每秒取 25 帧，超过 60 秒至 180 秒每秒取 10 帧，更长每秒取 5 帧。画面解码能力取决于浏览器。无需在用户设备上运行 FFmpeg 命令。
+
+共用规划器 `core/planner.mjs` 对参考片选取最多 36 个有效镜头，对每个素材抽取最多 10 个候选区间。亮度、运动与 MobileNet 特征用于匹配候选。参考片本身不自动加入成片。若需要精确复现取景和运镜，请在时间线核对并调整。
+
+## Node.js 命令行
+
 在项目根目录运行以下命令。需要 Node.js 和可执行的 FFmpeg，支持使用环境变量 `FFMPEG_PATH` 指定安装位置。
 
 ```sh
@@ -22,4 +30,6 @@ FFmpeg 按时间戳以每秒 25 帧读取本地视频，每帧转为 64 × 64 �
 
 分析只读取视频画面。闪光、快速摇镜和渐变可能导致误判。运动强度反映像素变化量，不能直接推断具体摄影动作或镜头主体。
 
-如需更新上游算法，在 `style/` 下使用 Node.js 24 执行 `node import-agentcut.mjs <Agentcut 仓库目录>`，并核实代码版本、许可证和测试结果。已生成的 `measure.mjs` 无需重复构建。
+## 重建与验证
+
+在仓库根目录使用 Node.js 24 执行 `npm run build:style`，从随附的 `sources/Agentcut` 提取算法。核实[上游版本与许可](../SOURCES.md)，执行 `node --test style/analyze.test.mjs` 和 `npm run test:browser`。更新算法后请重新生成浏览器页面和 Go 程序。

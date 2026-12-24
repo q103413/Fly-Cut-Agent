@@ -3,6 +3,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
 WORKDIR /opt/app
 ENV NODE_ENV=production FLYCUT_DATA=/data
 COPY --chown=1000:1000 package.json server.mjs director.mjs model.mjs health.mjs ./
+COPY --chown=1000:1000 core ./core
 COPY --chown=1000:1000 vendor ./vendor
 COPY --chown=1000:1000 models ./models
 COPY --chown=1000:1000 public ./public

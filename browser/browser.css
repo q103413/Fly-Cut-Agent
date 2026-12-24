@@ -1,0 +1,78 @@
+.in-browser .avatar {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #355f57;
+  background: #e5f8f0;
+  font:
+    600 14px/1.3 Arial,
+    sans-serif;
+  white-space: nowrap;
+}
+.in-browser .avatar:before {
+  width: 7px;
+  height: 7px;
+  content: '';
+  border-radius: 50%;
+  background: #129673;
+}
+.in-browser .model-box {
+  padding-bottom: 14px;
+}
+.in-browser .sub.unsupported {
+  color: #a1441a;
+}
+.in-browser .sub {
+  font-size: 16px;
+}
+.in-browser #notice:not(:empty) {
+  margin-top: 12px;
+}
+.in-browser #modelInfo {
+  font-size: 14px;
+}
+.in-browser .model-row .right {
+  white-space: nowrap;
+}
+.in-browser .model-success,
+.in-browser .model-warning {
+  margin-bottom: 10px;
+}
+.in-browser .media-safety {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: #6b6387;
+}
+.in-browser .drop small {
+  font-size: 14px;
+}
+.in-browser .buttons .primary {
+  max-width: 100%;
+}
+@media (max-width: 630px) {
+  .in-browser .avatar {
+    display: none;
+  }
+}
+@media (max-width: 460px) {
+  .in-browser header {
+    padding: 0 10px;
+  }
+  .in-browser header .logo {
+    font-size: 18px;
+    gap: 3px;
+  }
+  .in-browser .logo svg {
+    width: 25px;
+  }
+  .in-browser nav {
+    gap: 4px;
+  }
+  .in-browser nav button {
+    padding: 0 3px;
+  }
+  .in-browser footer {
+    row-gap: 13px;
+  }
+}
