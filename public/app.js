@@ -1,6 +1,7 @@
 'use strict';
 const pageEngine = window.FlyCutBrowser;
 const hosted = document.body.dataset.hosted === 'true';
+const publicDemo = document.body.dataset.demo === 'true';
 const mediaHome = hosted ? '服务器' : '本机';
 if (pageEngine) {
   document.body.classList.add('in-browser');
@@ -16,6 +17,14 @@ if (hosted) {
   document.querySelector('.avatar').textContent = '香港服务器';
   document.querySelector('.sub').textContent = '上传素材，选择喜欢的风格，一键生成可编辑的短片';
   document.querySelector('.transport').hidden = location.protocol !== 'http:';
+}
+if (publicDemo) {
+  document.querySelector('.avatar').textContent = '公开演示';
+  document.querySelector('.sub').textContent = '直接上传或使用示例素材试剪，完成后请及时下载';
+  document.querySelector('.model-box').hidden = true;
+  document.querySelector('.transport').hidden = false;
+  document.querySelector('.transport').textContent =
+    '演示文件约 2 小时后清理，刷新将清空当前作品列表。请勿上传敏感素材。';
 }
 const $ = (id) => document.getElementById(id),
   dlg = $('modal'),
@@ -230,6 +239,7 @@ function demo() {
   msg('已添加示例，可更换风格或直接一键剪辑。');
 }
 async function showRefs() {
+  if (publicDemo) return;
   const el = $('savedRefs');
   if (!el) return;
   try {
@@ -406,6 +416,14 @@ for (const id of ['files', 'reference'])
     e.target.value = '';
   };
 function help() {
+  if (publicDemo)
+    return show(
+      heading('免登录演示') +
+        '<p>点击「使用示例素材试剪」或拖入自己的视频与图片。选择预设、内置样片或上传参考片，即可生成时间线。</p>' +
+        '<p>可以调整镜头顺序、时长和转场，也可以输入「第2段移到开头」等短指令。确认合成后可下载 MP4 和工程。</p>' +
+        '<p>演示站使用内置剪辑。文件在服务器临时处理，约 2 小时后清理。作品列表仅在当前页面保留，请及时下载。请勿上传私密内容。</p>' +
+        '<div class="buttons"><button class="primary" onclick="closeBox()">知道了</button></div>',
+    );
   if (pageEngine)
     return show(
       heading('浏览器剪辑指南') +
@@ -523,6 +541,7 @@ async function run(action, body, auto = false) {
         await wait(matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 430);
         jobID = null;
         if (rendering) {
+          if (publicDemo) historyList.unshift(result.result);
           finished(result.result);
           return;
         }
@@ -781,17 +800,19 @@ function finished(w) {
       '">下载 ' +
       ext.toUpperCase() +
       '</a></div><p><small>' +
-      (pageEngine
-        ? '影片仅保留在当前页面，请在关闭前下载。工程需保留原始素材。'
+      (publicDemo
+        ? '演示作品约 2 小时后清理，请在刷新或离开前下载成片和工程。'
+        : pageEngine
+          ? '影片仅保留在当前页面，请在关闭前下载。工程需保留原始素材。'
         : '工程文件需搭配原始素材使用。成片已存入「我的作品」。') +
       '</small></p>',
   );
 }
 async function works() {
   if (jobID) return;
-  historyList = await api('works');
+  if (!publicDemo) historyList = await api('works');
   show(
-    heading(pageEngine ? '我的作品 · 当前页面' : '我的作品') +
+    heading(pageEngine || publicDemo ? '我的作品 · 当前页面' : '我的作品') +
       (historyList.length
         ? historyList
             .map(
@@ -808,13 +829,17 @@ async function works() {
                 i +
                 '];undo=[];lastAction=\'\';finished(draft)">查看</button><button onclick="removeWork(' +
                 i +
-                ')">删除</button></div>',
+                ')">' + (publicDemo ? '移出列表' : '删除') + '</button></div>',
             )
             .join('')
         : '<p>这里会保存已合成的影片。使用示例素材，试剪第一条视频。</p><div class="buttons"><button class="primary" onclick="closeBox();demo()">试剪示例</button></div>'),
   );
 }
 async function removeWork(i) {
+  if (publicDemo) {
+    historyList.splice(i, 1);
+    return works();
+  }
   if (confirm('删除这条成片和工程记录？')) {
     await api('remove', { key: historyList[i].key });
     works();

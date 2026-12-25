@@ -28,6 +28,12 @@ if [[ -e $src/ops/http-only ]]; then
   template="$src/ops/Caddyfile.http.in"
   edge_ports=(-p 80:8080/tcp)
 fi
+demo=0
+if [[ -f $src/ops/public-demo ]]; then
+  [[ $scheme == http ]] || die '演示包必须使用 HTTP'
+  demo=1
+  template="$src/ops/Caddyfile.demo.in"
+fi
 if [[ -f $src/app/flycut ]]; then
   browser=1
   [[ $(docker info -f '{{.Architecture}}') =~ ^(x86_64|amd64)$ ]] || die '浏览器版部署包需要 x86-64 Docker 主机'
@@ -169,6 +175,7 @@ else
   echo '[3/6] 使用隔离的临时目录测试上传、模拟模型接口、参考剪辑、MP4 和工程导出'
   docker run --rm --network none --no-healthcheck --init --read-only --tmpfs /tmp:rw,nosuid,nodev,size=256m,mode=1777 --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 256 "$tag" node --test --test-concurrency=1 tests/commands.test.mjs tests/full.test.mjs tests/model.test.mjs style/analyze.test.mjs render/render.test.mjs reel/bridge.test.mjs
   data=store
+  if ((demo)); then data=demo; fi
   access=rw
   probe=(node health.mjs)
 fi
@@ -183,17 +190,21 @@ if ((browser)); then
   [[ -f $base/browser/models.json && ! -L $base/browser/models.json ]] || die '模型配置路径异常'
 fi
 # Keep site credentials separate from SSH. Neither goes into the image or a docker environment variable.
-openssl rand -hex 24 >web-password
 openssl rand -hex 32 >internal.key
-chmod 600 web-password; chmod 444 internal.key
+chmod 444 internal.key
 edgecmd=(docker run --rm --network none --entrypoint /usr/bin/caddy)
 if ((browser)); then
   for path in /tmp /data /config; do
     edgecmd+=(--tmpfs "$path:rw,nosuid,nodev,size=16m,mode=1777")
   done
 fi
-hash=$(tr -d '\r\n' <web-password | "${edgecmd[@]}" -i "$caddy" hash-password)
-[[ $hash == \$2* ]] || die '无法生成站点密码摘要'
+hash=''
+if ((!demo)); then
+  openssl rand -hex 24 >web-password
+  chmod 600 web-password
+  hash=$(tr -d '\r\n' <web-password | "${edgecmd[@]}" -i "$caddy" hash-password)
+  [[ $hash == \$2* ]] || die '无法生成站点密码摘要'
+fi
 token=$(<internal.key)
 while IFS= read -r line || [[ -n $line ]]; do
   line=${line//@@HASH@@/$hash}
@@ -208,7 +219,7 @@ limits=()
 if [[ -n ${FLYCUT_CPUS:-} ]]; then limits+=(--cpus="$FLYCUT_CPUS"); fi
 if [[ -n ${FLYCUT_MEMORY:-} ]]; then limits+=(--memory="$FLYCUT_MEMORY"); fi
 docker run -d --init "${common[@]}" "${limits[@]}" --name "$newapp" --network-alias flycut-backend \
-  -e FLYCUT_DOCKER=1 -e FLYCUT_GATEWAY_SCHEME="$scheme" -e FLYCUT_GATEWAY_HOST="$ip" -e FLYCUT_GATEWAY_KEY=/opt/app/gateway.key \
+  -e FLYCUT_PUBLIC_DEMO="$demo" -e FLYCUT_DOCKER=1 -e FLYCUT_GATEWAY_SCHEME="$scheme" -e FLYCUT_GATEWAY_HOST="$ip" -e FLYCUT_GATEWAY_KEY=/opt/app/gateway.key \
   -v "$state/internal.key:/opt/app/gateway.key:ro,z" -v "$base/$data:/data:$access,z" "$tag" >newapp.id
 ok=0
 for n in {1..18}; do
@@ -240,14 +251,18 @@ docker run -d "${common[@]}" --name "$newedge" --user 1000:1000 \
   -v "$state/Caddyfile:/etc/caddy/Caddyfile:ro,z" "${edge_data[@]}" \
   --tmpfs /config:rw,nosuid,nodev,size=16m,mode=1777 \
   "${edge_ports[@]}" --entrypoint /usr/bin/caddy "$caddy" run --config /etc/caddy/Caddyfile --adapter caddyfile >newedge.id
-echo '[6/6] 检查网关、未登录拦截和已登录的 FlyCut 工作台。'
+echo '[6/6] 检查网关、访问权限与 FlyCut 工作台。'
 site="$scheme://$ip"
 probe_site=(curl --noproxy '*' --connect-timeout 3 --max-time 5 --connect-to "$ip:$port:127.0.0.1:$port" -s)
 web_get() {
+  if ((demo)); then "${probe_site[@]}" -f "$site$1"; return; fi
   printf 'user = "flycut:%s"\n' "$(<web-password)" | "${probe_site[@]}" -f -K - "$site$1"
 }
 check_site() {
-  if ((browser)); then
+  if ((demo)); then
+    web_get /healthz | grep -F '"publicDemo":true' >/dev/null &&
+      web_get / | grep -F 'data-demo="true"' >/dev/null
+  elif ((browser)); then
     web_get /api/models | grep '^\[' >/dev/null &&
       web_get / | grep -F 'data-gateway="true"' >/dev/null
   else
@@ -255,10 +270,12 @@ check_site() {
       web_get / | grep -F 'FlyCut' >/dev/null
   fi
 }
+expected=401
+if ((demo)); then expected=200; fi
 pass=0; deadline=$((SECONDS+180))
 while ((SECONDS < deadline)); do
   if [[ $scheme == http || $(curl --noproxy '*' --max-time 4 -so /dev/null -w '%{http_code}:%{redirect_url}' -H "Host: $ip" http://127.0.0.1/ || :) == "308:https://$ip/" ]] &&
-     [[ $("${probe_site[@]}" -o /dev/null -w '%{http_code}' "$site/" || :) == 401 ]] &&
+     [[ $("${probe_site[@]}" -o /dev/null -w '%{http_code}' "$site/" || :) == "$expected" ]] &&
      check_site; then pass=1;break;fi
   sleep 3
 done
@@ -269,6 +286,10 @@ fi
 docker ps --format '{{.Names}} {{.Status}} {{.Ports}}' >after.txt
 cp "$base/pending" "$base/.active.tmp"; mv -f "$base/.active.tmp" "$base/active"
 rm -f "$base/pending";switching=0
-printf '\n香港服务器已通过站内检查。\n%s/\n用户名: flycut\n网站独立密码: %s\n' "$site" "$(<web-password)"
-echo "请妥善保存。仅 root 可在 $state/web-password 再次查看。"
+if ((demo)); then
+  echo "免登录演示已上线 $site/"
+else
+  printf '\n香港服务器已通过站内检查。\n%s/\n用户名: flycut\n网站独立密码: %s\n' "$site" "$(<web-password)"
+  echo "请妥善保存。仅 root 可在 $state/web-password 再次查看。"
+fi
 echo "变更清单 $state/changed.tsv。如需恢复，请运行 Rollback-Windows.cmd。"

@@ -7,6 +7,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $target = 'root@@@TARGET_IP@@'
 $site = 'https://@@TARGET_IP@@/'
+$publicDemo = $false
 $expected = 'ARCHIVE_HASH'
 $common = @('-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=20', '-o', 'ServerAliveCountMax=6', '-o', 'StrictHostKeyChecking=ask', '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'ClearAllForwardings=yes')
 function Get-FlyCutTool([string]$Name) {
@@ -37,7 +38,9 @@ try {
     $id = [Guid]::NewGuid().ToString('N')
     $dest = '/root/.flycut-' + $id
     Write-Host '将停用已识别的 AI Studio@@EXTRA_STOP@@，切换到 FlyCut。保留旧容器和数据卷。'
-    if ($site.StartsWith('http://')) {
+    if ($publicDemo) {
+        Write-Warning '将启用免登录 HTTP 演示，任何人都可以上传和剪辑。请勿上传敏感内容。'
+    } elseif ($site.StartsWith('http://')) {
         Write-Warning '仅发布 TCP 80。HTTP 明文传输登录信息与素材，请勿输入敏感内容。'
     } else {
         Write-Host '此版本使用 Caddy 向 Let''s Encrypt 申请 IP 证书。请确保云安全组允许 80/443 入站。'
@@ -60,7 +63,12 @@ try {
         $resp = $null
         try { $resp = $req.GetResponse() } catch [Net.WebException] { $resp = $_.Exception.Response }
         if ($null -ne $resp) {
-            $verified = (([int]$resp.StatusCode -eq 401) -and ($resp.Headers['X-FlyCut-Gateway'] -eq 'hk1'))
+            $verified = ($resp.Headers['X-FlyCut-Gateway'] -eq 'hk1')
+            if ($publicDemo) {
+                $verified = $verified -and ([int]$resp.StatusCode -eq 200) -and (-not $resp.Headers['WWW-Authenticate'])
+            } else {
+                $verified = $verified -and ([int]$resp.StatusCode -eq 401)
+            }
             $resp.Close()
         }
         if ($verified) {break}
@@ -70,7 +78,11 @@ try {
         Write-Warning '服务器内部检查通过，但当前电脑未验证外网入口。检查站点端口、浏览器和网络。必要时运行 Rollback-Windows.cmd。'
         exit 2
     }
-    Write-Host '外网入口和登录保护检查通过。使用上面的 flycut 网站账户登录，请勿在网页输入 SSH 密码。' -ForegroundColor Green
+    if ($publicDemo) {
+        Write-Host '免登录演示入口检查通过。' -ForegroundColor Green
+    } else {
+        Write-Host '外网入口和登录保护检查通过。使用上面的 flycut 网站账户登录，请勿在网页输入 SSH 密码。' -ForegroundColor Green
+    }
     Start-Process $site
     exit 0
 } catch {

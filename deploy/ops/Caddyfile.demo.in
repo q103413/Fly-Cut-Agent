@@ -1,0 +1,26 @@
+{
+	admin off
+	persist_config off
+	auto_https off
+	http_port 8080
+}
+
+http://@@TARGET_IP@@ {
+	route {
+		header {
+			X-FlyCut-Gateway hk1
+			X-Content-Type-Options nosniff
+			X-Frame-Options DENY
+			Referrer-Policy no-referrer
+			Cache-Control no-store
+		}
+		encode gzip
+		request_body {
+			max_size 1073741824
+		}
+		reverse_proxy flycut-backend:32141 {
+			header_up -Authorization
+			header_up X-FlyCut-Internal @@TOKEN@@
+		}
+	}
+}

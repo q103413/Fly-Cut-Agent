@@ -22,25 +22,34 @@ if (tokenPath && !['http', 'https'].includes(gatewayScheme)) throw Error('网关
 if (tokenPath && !gatewayHost) throw Error('需要指定网关主机');
 const root = import.meta.dirname,
   app = join(root, 'public');
-const data = resolve(process.env.FLYCUT_DATA || join(homedir(), '.flycut-local'));
-const models = createModels(data);
+const publicDemo = process.env.FLYCUT_PUBLIC_DEMO === '1';
+const dataRoot = resolve(process.env.FLYCUT_DATA || join(homedir(), '.flycut-local'));
+const data = publicDemo ? join(dataRoot, 'temporary-demo') : dataRoot;
+const models = publicDemo ? null : createModels(data);
+const demoPage = publicDemo
+  ? Buffer.from((await readFile(join(app, 'index.html'), 'utf8')).replace('<body ', '<body data-demo="true" '))
+  : null;
 const media = join(data, 'media'),
   works = join(data, 'works');
 for (const dir of [media, works]) await mkdir(dir, { recursive: true, mode: 0o700 });
 const uid = () => randomUUID().replaceAll('-', ''),
-  valid = (s) => /^[a-f0-9]{32}$/.test(s);
+  valid = (s) => typeof s === 'string' && /^[a-f0-9]{32}$/.test(s);
 const json = async (path) => JSON.parse(await readFile(path, 'utf8'));
 const tasks = new Map();
 const thumbs = new Map();
 let queue = Promise.resolve();
+let pendingPreviews = 0;
 async function shotPreview(id, time) {
   const m = await getMedia(id);
   ok(m.type === 'video' && Number.isFinite(time) && time >= 0 && time <= m.sourceDuration, '预览时间无效');
   const key = id + '/' + time;
   if (!thumbs.has(key)) {
+    ok(!publicDemo || pendingPreviews < 60, '预览任务繁忙，请稍后重试');
+    pendingPreviews++;
     const task = queue
       .then(() => frame(m, time, true))
-      .catch(() => readFile(valid(id) ? join(media, id + '.jpg') : join(app, 6 + Number(id[1]) + '.jpg')));
+      .catch(() => readFile(valid(id) ? join(media, id + '.jpg') : join(app, 6 + Number(id[1]) + '.jpg')))
+      .finally(() => pendingPreviews--);
     queue = task.catch(() => null);
     thumbs.set(key, task);
     if (thumbs.size > 200) thumbs.delete(thumbs.keys().next().value);
@@ -55,6 +64,29 @@ async function remember(id) {
   await writeFile(key, JSON.stringify({ ...m, uses: prior.uses + 1, date: new Date() }));
 }
 let busy = false, clearing = false, uploads = 0, reserved = 0;
+// Only the public demo's generated files expire. Never scan the private store.
+if (publicDemo) {
+  const expire = async () => {
+    if (busy || uploads || pendingPreviews || clearing) return;
+    clearing = true;
+    try {
+      const cutoff = Date.now() - 2 * 60 * 60 * 1000;
+      for (const dir of [media, works]) {
+        for (const name of await readdir(dir)) {
+          if (!/^[a-f0-9]{32}(?:-ref3|-src2)?\.(src|jpg|json|features|mp4)$/.test(name)) continue;
+          const target = join(dir, name);
+          if ((await stat(target)).mtimeMs < cutoff) await rm(target, { force: true });
+        }
+      }
+    } catch (error) {
+      console.warn('清理演示文件失败', error.code);
+    } finally {
+      clearing = false;
+    }
+  };
+  await expire();
+  setInterval(expire, 10 * 60 * 1000).unref();
+}
 async function checkStorage() {
   if (!tokenPath) return;
   const { bavail, bsize } = await statfs(data);
@@ -75,7 +107,7 @@ function ok(cond, message = '无效请求') {
   if (!cond) throw Error(message);
 }
 async function getMedia(id) {
-  if (/^(p[0-8]|r[0-2])$/.test(id)) {
+  if (typeof id === 'string' && /^(p[0-8]|r[0-2])$/.test(id)) {
     const image = id[0] === 'p',
       file = image ? id[1] + '.jpg' : id + '.webm';
     const path = join(app, file),
@@ -167,7 +199,7 @@ async function compose(body, key, progress, signal) {
       signal,
     );
     await writeFile(dest + '.json', JSON.stringify(edit, null, 2));
-    await writeFile(dest + '.work', JSON.stringify(result));
+    if (!publicDemo) await writeFile(dest + '.work', JSON.stringify(result));
     return result;
   } catch (e) {
     await deleteWork(key);
@@ -192,7 +224,7 @@ function job(action, body) {
         action === 'plan'
           ? await plan(body, getMedia, media, progress, controller.signal, models)
           : await compose(body, id, progress, controller.signal);
-      if (action === 'plan' && body.mode === 2) await remember(body.ref);
+      if (!publicDemo && action === 'plan' && body.mode === 2) await remember(body.ref);
       Object.assign(status, { done: true, result, value: 1 });
     } catch (e) {
       console.error(e.message);
@@ -269,7 +301,18 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost'),
       p = url.pathname;
     const q = url.searchParams;
-    if (p === '/healthz' && req.method === 'GET') return reply({ name: 'FlyCut', revision: 'hk1', busy });
+    if (p === '/healthz' && req.method === 'GET')
+      return reply({ name: 'FlyCut', revision: 'hk1', busy, publicDemo });
+    if (publicDemo) {
+      if (req.method === 'POST' && !['/api/upload', '/api/plan', '/api/render', '/api/reel', '/api/cancel'].includes(p))
+        return reply({ error: '演示站不提供管理操作' }, 403);
+      if (['/api/models', '/api/works', '/api/refs'].includes(p)) return reply([]);
+      if (p === '/api/reference') return reply({ error: '请在当前页面选择参考视频' }, 404);
+      if ((p === '/' || p === '/index.html') && ['GET', 'HEAD'].includes(req.method)) {
+        res.writeHead(200, { 'Content-Type': content['.html'], 'Content-Length': demoPage.length });
+        return res.end(req.method === 'HEAD' ? undefined : demoPage);
+      }
+    }
     if (req.method === 'POST') {
       ok(req.headers['x-flycut'] === '1', '请从工作台发起操作');
       if (p === '/api/upload') {
@@ -307,6 +350,8 @@ const server = createServer(async (req, res) => {
         return reply(await models.change(p.split('/').pop(), body));
       if (p === '/api/models/test' || p === '/api/models/list')
         return reply(await models.probe(p.split('/').pop(), body));
+      if (publicDemo && p === '/api/plan' && body?.assist?.id)
+        return reply({ error: '演示站仅使用内置剪辑' }, 403);
       if (p === '/api/plan' || p === '/api/render') return reply(job(p.slice(5), body));
       if (p === '/api/cancel') {
         tasks.get(body.id)?.controller.abort();

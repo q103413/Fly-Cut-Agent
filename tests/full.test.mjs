@@ -1,12 +1,60 @@
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, utimes, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parsePortableEdit } from '../reel/openreel-core.mjs';
+
+test('Public demo: no sign-in, private file access or admin actions', { timeout: 30000 }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'flycut-demo-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const demo = join(dir, 'temporary-demo', 'works');
+  const privateDir = join(dir, 'works');
+  const old = 'a'.repeat(32) + '.mp4';
+  const recent = 'b'.repeat(32) + '.mp4';
+  for (const folder of [demo, privateDir]) {
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, old), 'old');
+    await utimes(join(folder, old), 1, 1);
+  }
+  await writeFile(join(demo, recent), 'new');
+  const p = spawn(process.execPath, ['server.mjs'], {
+    env: { ...process.env, PORT: '0', FLYCUT_DATA: dir, FLYCUT_PUBLIC_DEMO: '1' },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  t.after(async () => {
+    if (p.exitCode === null) {
+      const closed = once(p, 'close');
+      p.kill();
+      await closed;
+    }
+  });
+  const [output] = await once(p.stdout, 'data');
+  const [url] = output.toString().match(/http:\/\/127.0.0.1:\d+/);
+  for (const path of ['/', '/index.html']) {
+    const page = await fetch(url + path);
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.has('www-authenticate'), false);
+    assert.match(await page.text(), /<body data-demo="true"/);
+  }
+  assert.equal((await (await fetch(url + '/healthz')).json()).publicDemo, true);
+  for (const endpoint of ['works', 'models', 'refs']) {
+    assert.deepEqual(await (await fetch(url + '/api/' + endpoint)).json(), []);
+  }
+  for (const endpoint of ['clear', 'remove', 'models/save', 'models/delete', 'models/test', 'models/list', 'plan']) {
+    const response = await fetch(url + '/api/' + endpoint, {
+      method: 'POST', headers: { 'X-FlyCut': '1' }, body: JSON.stringify({ assist: { id: 'private' } }),
+    });
+    assert.equal(response.status, 403);
+  }
+  assert.equal(await readFile(join(privateDir, old), 'utf8'), 'old');
+  await assert.rejects(readFile(join(demo, old)), { code: 'ENOENT' });
+  assert.equal((await fetch(url + '/out/' + old)).ok, false);
+  assert.equal(await (await fetch(url + '/out/' + recent)).text(), 'new');
+});
 
 test(
   'Local HTTP: upload, plan all styles, change cuts, export, reopen and clear',

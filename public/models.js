@@ -164,6 +164,6 @@ function modelDialog(id = '') {
   $('cloneProfile').onclick = () => submit('save', true);
   $('removeProfile').onclick = () => submit('delete');
 }
-refreshProfiles().catch((e) => {
+if (!publicDemo) refreshProfiles().catch((e) => {
   $('modelInfo').textContent = '已使用内置剪辑。' + e.message;
 });
