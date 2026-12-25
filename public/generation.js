@@ -6,7 +6,7 @@ function openGenerator(requested = 'muse', description = '') {
   show(heading('AI 生成素材') +
     '<div class="video-columns">' +
       '<form class="video-compose">' +
-        '<div class="generate-tabs"><button type="button" id="makeMovie">生成视频</button><button type="button" id="makeImage">生成图片</button></div>' +
+        '<div class="generate-tabs"><button type="button" id="makeMovie">生成视频</button><button type="button" id="makeImage">生成图片</button><button type="button" id="makeAudio">生成音频</button></div>' +
         '<div class="video-types" role="group" aria-label="生成模型"></div>' +
         '<label>画面描述<textarea id="videoPrompt" maxlength="2000" required rows="4" placeholder="例如，清晨湖面泛起金色涟漪，一只白鹭掠过水面，镜头缓慢跟随…"></textarea></label>' +
         '<div class="video-size"><label>画面比例<select id="videoRatio"></select></label>' +
@@ -409,7 +409,7 @@ function openGenerator(requested = 'muse', description = '') {
       buttons.className = 'task-buttons';
       if (item.state === 'success') {
         const fileOnly = ['svg','gif'].includes(item.format);
-        const url = '/api/generation/file?id=' + item.id;
+        const url = './api/generation/file?id=' + item.id;
         if (item.mediaId) {
           if (!fileOnly) {
             const preview = document.createElement(meta.image ? 'img' : 'video');
@@ -444,11 +444,13 @@ function openGenerator(requested = 'muse', description = '') {
       const [data] = await Promise.all([api('generation'), refreshUsage()]);
       if (!alive() || version !== refreshVersion) return;
       mountProfiles(data);
+      data.items = data.items.filter(item => !item.audio);
       paint(data);
       if (data.items.some((v) => ['sending','pending','running'].includes(v.state)))
         timer = setTimeout(refresh, 8000);
     } catch (e) { if (alive()) inform(e.message, true); }
   }
+  byId('makeAudio').onclick = () => openAudioStudio();
   byId('refreshVideos').onclick = refresh;
   dlg.addEventListener('close', () => {
     clearTimeout(timer);

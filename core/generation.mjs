@@ -8,6 +8,8 @@ import { createWriteStream } from 'node:fs';
 import { publicLookup, serviceJSON } from '../model.mjs';
 import { ModelError, check, text } from './protocol.mjs';
 
+import { audioModels, audioPayload, audioResults } from './audio.mjs';
+
 const cinematic = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'];
 const h3 = 'minimax-h3', kling = 'kling-v4.5-preview';
 const imageRatios = ['auto','1:1','16:9','9:16','4:3','3:4','3:2','2:3','5:4','4:5','2:1','1:2','21:9','9:21'];
@@ -53,7 +55,7 @@ export const generationModels = [
   { id: kling, name: '可灵 V4.5', ratios: [...cinematic,'adaptive'], resolutions: ['480p','1080p'], min: 3, max: 45,
     modes: [{ id: 'wensheng', name: '文生视频', max: 0 }, { id: 'shouweizhen', name: '首尾帧', min: 1, max: 2 }] },
 ];
-const modelFor = (id) => generationModels.find((m) => m.id === id);
+const modelFor = (id) => generationModels.find((m) => m.id === id) || audioModels.find((m) => m.id === id);
 const validID = (id) => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,120}$/.test(id);
 const interval = 8000;
 
@@ -88,6 +90,7 @@ function klingDimensions(bytes, type) {
 export async function generationPayload(input, getMedia) {
   const { ratio, resolution, duration, model, images = [], audio = [], videos = [] } = input;
   const config = modelFor(model);
+  if (config?.audio) return audioPayload(input, config);
   const prompt = text(input.prompt);
   const mode = config?.modes.find((m) => m.id === input.mode);
   check(config && mode, '生成模型或生成模式无效');
@@ -166,8 +169,7 @@ function resultURL(value, base) {
 
 // Result links belong to a CDN. Fetch without any provider headers and check
 // each redirect's DNS at connect time. Never give FFmpeg a remote URL.
-export async function downloadResult(value, file) {
-  const max = 1024 ** 3;
+export async function downloadResult(value, file, max = 1024 ** 3) {
   const signal = AbortSignal.timeout(240000);
   let url = resultURL(value);
   for (let i = 0; i < 4; i++) {
@@ -182,13 +184,13 @@ export async function downloadResult(value, file) {
     }
     if (stream.statusCode !== 200 || Number(stream.headers['content-length']) > max) {
       stream.destroy();
-      throw new ModelError('无法下载成片或成片超过 1 GB');
+      throw new ModelError('无法下载生成结果或文件过大');
     }
     let size = 0;
     await pipeline(stream, async function* (source) {
       for await (const chunk of source) {
         size += chunk.length;
-        check(size <= max, '成片超过 1 GB');
+        check(size <= max, '生成结果超过大小限制');
         yield chunk;
       }
     }, createWriteStream(file, { flags: 'wx', mode: 0o600 }), { signal });
@@ -206,7 +208,9 @@ export async function createGeneration({ folder, profile, getMedia, importResult
   const visible = (job) => {
     const { id, taskId, model, ratio, duration, resolution, created, state, progress, cost, message, mediaId } = job;
     return { id, taskId, model, ratio, duration, resolution, created, state, progress, cost, message, mediaId,
-      format: job.format, canUpgrade: eligible(job) };
+      format: job.format, canUpgrade: eligible(job),
+      ...(modelFor(model).audio && { audio: modelFor(model).audio, tracks: (job.urls || []).map((_, index) =>
+        ({ index, mediaId: job.audioIds?.[index] })) }) };
   };
   function find(id) {
     const job = tasks.get(id);
@@ -240,7 +244,7 @@ export async function createGeneration({ folder, profile, getMedia, importResult
     job.message = message;
   }
   async function poll(job) {
-    const minutes = modelFor(job.model).image ? 10 : 70;
+    const minutes = modelFor(job.model).audio ? 15 : modelFor(job.model).image ? 10 : 70;
     if (now() - job.started >= minutes * 60000) {
       pause(job, '查询已达 ' + minutes + ' 分钟，平台任务可能仍在运行');
     } else {
@@ -255,8 +259,12 @@ export async function createGeneration({ folder, profile, getMedia, importResult
         if (status.is_final === true) {
           check(['success','failed'].includes(status.state), '未识别服务商的最终状态');
           if (status.state === 'success') {
-            check(typeof status.result_url === 'string' && status.result_url.length <= 16384, '尚未取得成片链接');
-            job.url = resultURL(status.result_url).href;
+            if (modelFor(job.model).audio) {
+              job.urls = audioResults(status, job.model).map(v => resultURL(v).href);
+            } else {
+              check(typeof status.result_url === 'string' && status.result_url.length <= 16384, '尚未取得成片链接');
+              job.url = resultURL(status.result_url).href;
+            }
             job.progress = 100;
           }
           job.state = status.state;
@@ -292,10 +300,11 @@ export async function createGeneration({ folder, profile, getMedia, importResult
   async function list() {
     const p = await profile();
     const items = [...tasks.values()].sort((a,b) => b.created - a.created).map(visible);
-    await Promise.all(items.filter((item) => item.mediaId).map(async (item) => {
+    const outputs = items.flatMap(item => item.tracks || [item]);
+    await Promise.all(outputs.filter((item) => item.mediaId).map(async (item) => {
       if (!await getMedia(item.mediaId).catch(() => null)) delete item.mediaId;
     }));
-    return { models: generationModels, items, profile: p && { id: p.id, revision: p.revision, origin: p.origin } };
+    return { models: generationModels, audioModels, items, profile: p && { id: p.id, revision: p.revision, origin: p.origin } };
   }
 
   async function submit(body) {
@@ -320,8 +329,11 @@ export async function createGeneration({ folder, profile, getMedia, importResult
       if (model === kling && body.mode === 'shouweizhen') ratio = '跟随图片';
       if (tasks.has(id)) return visible(find(id));
     }
-    const format = modelFor(model).image ? payload.params.output_format || 'png' : 'mp4';
-    if (modelFor(model).image) {
+    const config = modelFor(model);
+    const format = config.audio ? (payload.params.format || 'mp3') : config.image ? payload.params.output_format || 'png' : 'mp4';
+    if (config.audio) {
+      duration = ratio = resolution = undefined;
+    } else if (config.image) {
       duration = undefined;
       ratio = payload.params.size || payload.params.aspect_ratio || 'auto';
       resolution = payload.params.resolution || format;
@@ -378,21 +390,27 @@ export async function createGeneration({ folder, profile, getMedia, importResult
     return visible(job);
   }
 
-  async function add(id) {
+  async function add(id, index = 0) {
     const job = find(id);
-    check(job.state === 'success' && job.url, '任务还没有可导入的成片');
-    check(!importing.has(id), '此视频正在导入');
+    const config = modelFor(job.model);
+    check(Number.isInteger(index) && index >= 0 && index < (job.urls?.length || 1), '音轨编号无效');
+    const url = config.audio ? job.urls?.[index] : job.url;
+    const existingId = config.audio ? job.audioIds?.[index] : job.mediaId;
+    check(job.state === 'success' && url, '任务还没有可导入的结果');
+    check(!importing.has(id), '此任务正在导入');
     importing.add(id);
     try {
-      if (job.mediaId) {
-        const existing = await getMedia(job.mediaId).catch(() => null);
+      if (existingId) {
+        const existing = await getMedia(existingId).catch(() => null);
         if (existing) {
           const { path, ...m } = existing;
           return m;
         }
       }
-      const media = await importResult(job.url, modelFor(job.model).name + '-' + job.taskId + '.' + job.format, job.format);
-      job.mediaId = media.id;
+      const suffix = config.audio ? '-' + (index + 1) : '';
+      const media = await importResult(url, config.name + '-' + job.taskId + suffix + '.' + job.format, job.format, config.audio);
+      if (config.audio) (job.audioIds ??= [])[index] = media.id;
+      else job.mediaId = media.id;
       await save(job);
       return media;
     } finally {

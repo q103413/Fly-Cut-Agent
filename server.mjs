@@ -6,7 +6,7 @@ import { join, extname, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
-import { inspect, plan, effects, sizes, frame } from './director.mjs';
+import { inspect, inspectAudio, plan, effects, sizes, frame } from './director.mjs';
 import { covers, hits, postOf, soundSettings } from './core/catalog.mjs';
 import { intensityOf } from './core/motion.mjs';
 import { createUsage } from './core/usage.mjs';
@@ -142,16 +142,16 @@ const generation = tokenPath || publicDemo ? null : await createGeneration({
   profile: models.videoProfile,
   usage,
   getMedia,
-  async importResult(url, name, format) {
+  async importResult(url, name, format, audio) {
     ok(!clearing && uploads < 2, '正在清理或导入其他素材，请稍后重试');
     const id = uid(), file = join(media, id + '.src'), thumb = join(media, id + '.jpg');
     uploads++;
     try {
-      const size = await downloadResult(url, file);
+      const size = await downloadResult(url, file, audio ? 96 * 1024 ** 2 : undefined);
       // Keep SVG and GIF originals as downloads. Do not execute SVG or pass it to FFmpeg.
       const onlyFile = ['svg', 'gif'].includes(format);
-      const m = onlyFile ? { id, name, type: 'file', size } : await inspect(file, id, name, size, thumb);
-      if (!onlyFile) ok(m.type === (format === 'mp4' ? 'video' : 'image'));
+      const m = audio ? await inspectAudio(file, id, name, size, audio) : onlyFile ? { id, name, type: 'file', size } : await inspect(file, id, name, size, thumb);
+      if (!audio && !onlyFile) ok(m.type === (format === 'mp4' ? 'video' : 'image'));
       if (m.type === 'image') {
         const handle = await open(file, 'r');
         const bytes = Buffer.alloc(12);
@@ -182,6 +182,7 @@ async function hydrate(body) {
   const list = [];
   for (const { id, start, duration, effect, post } of clips) {
     const m = await getMedia(id);
+    ok(m.type === 'video' || m.type === 'image', '镜头必须是图片或视频');
     ok(
       [start, duration].every(Number.isFinite) && start >= 0 && duration >= 0.12 && effects.includes(effect),
       '剪辑参数无效',
@@ -193,12 +194,21 @@ async function hydrate(body) {
     list.push({ ...m, start: a, duration: d, effect, post: postOf(post) });
   }
   ok(total <= 60.001, '总时长请控制在 60 秒内');
+  const sound = soundSettings(body), tracks = {};
+  for (const role of ['music', 'voice']) {
+    const id = sound[role + 'Id'];
+    if (!id || (role === 'music' && !sound.musicEnabled)) continue;
+    ok(generation && valid(id), 'AI 音频仅限本机使用');
+    const track = await getMedia(id);
+    ok(track.type === 'audio' && track.role === role, '音轨类型不匹配');
+    tracks[role + 'Path'] = track.path;
+  }
   return {
     width,
     height,
     fps: 25,
     name: String(body.title || 'FlyCut 剪辑').slice(0, 60),
-    ...soundSettings(body),
+    ...sound, ...tracks,
     intensity: intensityOf(body.intensity),
     clips: list,
   };
@@ -217,6 +227,7 @@ async function compose(body, key, progress, signal) {
   const result = {
     key,
     title: plan.name,
+    musicCover: Number.isInteger(body.musicCover) ? body.musicCover : -1,
     width,
     height,
     fps,
@@ -392,9 +403,10 @@ const server = createServer(async (req, res) => {
       if (generation) {
         if (p === '/api/generation/create') return reply(await generation.submit(body));
         if (p === '/api/generation/resume') return reply(await generation.resume(body));
-        if (p === '/api/generation/import') return reply(await generation.add(body.id));
+        if (p === '/api/generation/import') return reply(await generation.add(body.id, body.index));
         if (p === '/api/generation/switch') return reply(await models.change('switch', body));
       }
+      if (generation && p === '/api/models/score') return reply(await models.score(body));
       if (p === '/api/models/refine' && !tokenPath && !publicDemo)
         return reply(await models.refine(body));
       if (p === '/api/models/save' || p === '/api/models/delete')
@@ -433,6 +445,15 @@ const server = createServer(async (req, res) => {
     } else if (['GET', 'HEAD'].includes(req.method)) {
       if (usage && p === '/api/usage') return reply(await usage.status());
       if (generation && p === '/api/generation') return reply(await generation.list());
+      if (generation && p === '/api/audio') {
+        const m = await getMedia(q.get('id'));
+        ok(m.type === 'audio', '音频不存在');
+        const ext = extname(m.name).slice(1);
+        const mime = { mp3: 'mpeg', wav: 'wav', ogg: 'ogg', flac: 'flac', m4a: 'mp4', aac: 'aac' }[ext];
+        ok(mime);
+        res.setHeader('Content-Type', 'audio/' + mime);
+        return await send(m.path, req, res, q.has('download') ? 'FlyCut-' + m.id + '.' + ext : '');
+      }
       if (generation && p === '/api/generation/file') {
         const m = await getMedia(generation.mediaId(q.get('id')));
         const ext = extname(m.name).slice(1);

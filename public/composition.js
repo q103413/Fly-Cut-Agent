@@ -62,7 +62,7 @@ function compositionProgress(plan, previewing = false) {
   }
   let current = -1, target = 0, active, timer, entered = 0, completed = false, disposed = false;
   let readyToClose, finishBy = 0;
-  const moving = () => flightMotion && !motion.matches && !document.hidden;
+  const moving = () => flightMotion && !motion.matches && !studioHidden();
   const lights = flightLights(board, sky, moving);
   const rect = (element) => element.getBoundingClientRect();
   const controls = dlg.querySelector('.arcade-controls');
@@ -295,6 +295,7 @@ function compositionProgress(plan, previewing = false) {
   toggle.onclick = () => { flightMotion = !flightMotion; motionChanged(); };
   motion.addEventListener('change', motionChanged);
   document.addEventListener('visibilitychange', motionChanged);
+  document.addEventListener('flycutvisibilitychange', motionChanged);
   const resize = new ResizeObserver(() => {
     lights.resize();
     if (current >= 0) centerFilm(current);
@@ -348,6 +349,7 @@ function compositionProgress(plan, previewing = false) {
       dlg.removeEventListener('keydown', shortcut);
       motion.removeEventListener('change', motionChanged);
       document.removeEventListener('visibilitychange', motionChanged);
+      document.removeEventListener('flycutvisibilitychange', motionChanged);
       for (const anim of board.getAnimations({ subtree: true })) anim.cancel();
       readyToClose?.();
     },

@@ -9,10 +9,13 @@ test('Standalone page embeds all code, model weights and example media', async (
   assert(html.includes('data-gateway="false"'));
   assert(!/<script[^>]+src=|<link[^>]+stylesheet/i.test(html));
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-  assert.equal(scripts.length, 11);
+  assert.equal(scripts.length, 13);
+  assert(html.includes('id="recentProjects"'));
+  assert(html.includes('function planningProgress(media,'));
+  assert(html.includes('function planningLights(canvas)'));
   assert(html.includes('id="homeMotion"'));
   assert(html.includes('id="lightTrails"'));
-  for (const name of ['flycut.svg', 'cinema.jpg']) {
+  for (const name of ['flycut.svg', 'studio.jpg']) {
     assert(!html.includes('"' + name + '"'));
     assert(html.includes((await readFile('public/' + name)).toString('base64')));
   }
@@ -94,7 +97,7 @@ test('Managed profile uses the same-origin Go gateway and cannot be edited by th
   const { profiles, assist } = await import('./profiles.mjs?gateway');
   let sent;
   t.mock.method(globalThis, 'fetch', async (url, options) => {
-    if (url === '/api/models')
+    if (url === './api/models')
       return Response.json([{ id: 'a', revision: 'v', baseUrl: 'https://model.example', model: 'vision' }]);
     sent = { url, options };
     return reply();
@@ -104,7 +107,19 @@ test('Managed profile uses the same-origin Go gateway and cannot be edited by th
   await assert.rejects(profiles('delete', p));
   const result = await assist(p, context, () => {}, new AbortController().signal);
   assert.equal(result.planning.mode, 'model');
-  assert.equal(sent.url, '/api/plan');
+  assert.equal(sent.url, './api/plan');
   assert(!sent.options.headers.Authorization);
   assert.deepEqual(Object.keys(JSON.parse(sent.options.body)).sort(), ['content', 'id', 'revision']);
+});
+
+test('Embeddable panel contains the self-contained UI, with no local generation code or duplicated sidebar', async () => {
+  const html = await readFile('dist/LinkeAI/flycut/index.html','utf8');
+  assert.equal(html === await readFile('dist/FlyCut.html','utf8'),true);
+  assert(!html.includes('function openAudioStudio('));
+  assert(!html.includes('<nav'));
+  assert(html.includes('musicPicks'));
+  assert(html.includes('flycutvisibilitychange'));
+  const { flycutAgent } = await import('../dist/LinkeAI/flycut/flycut-panel.mjs');
+  assert.equal(flycutAgent.name,'AI 剪辑');
+  assert(flycutAgent.url.endsWith('/flycut/index.html'));
 });

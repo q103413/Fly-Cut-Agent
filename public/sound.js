@@ -1,14 +1,20 @@
 // The workbench keeps explicit choices. An untouched setting follows the current assets and style.
 const soundDesk = (() => {
-  const { music, soundSettings, recommendMusic } = globalThis.FlyCutCatalog;
+  const { music, musicPicks, soundSettings, recommendMusic } = globalThis.FlyCutCatalog;
   const choices = {};
   let listening;
+  const audioURL = id => './api/audio?id=' + encodeURIComponent(id);
+  const trackTitle = sound => sound.musicId ? 'AI 配乐 · ' + sound.musicId.slice(0, 6) : music[sound.musicTrack].split(' · ')[0];
+  function suggestion(plan) {
+    if (plan?.scorePick) return plan.scorePick;
+    return musicPicks[plan ? plan.musicCover : activeStyle()?.cover];
+  }
   function home() {
     const original = assets.some((m) => m.hasAudio);
     return soundSettings({
       musicTrack: recommendMusic(activeStyle()),
       musicEnabled: !original,
-      musicVolume: original ? 25 : 70,
+      musicVolume: original ? 25 : suggestion()?.volume ?? 70,
       ...choices,
     });
   }
@@ -20,7 +26,8 @@ const soundDesk = (() => {
     const tracks = count(plan);
     const sound = soundSettings(plan);
     const original = !sound.muted && tracks;
-    const bg = sound.musicEnabled ? music[sound.musicTrack].split(' · ')[0] + ' ' + sound.musicVolume + '%' : '';
+    const bg = sound.musicEnabled ? trackTitle(sound) + ' ' + sound.musicVolume + '%' : '';
+    if (sound.voiceId) return [original && '素材原声', bg && '配乐「' + bg + '」', 'AI 配音 ' + sound.voiceVolume + '%'].filter(Boolean).join(' ＋ ');
     if (finished) {
       if (!original && !bg) return '成片无音轨 · 可继续精修添加配乐';
       return [original && '素材原声', bg && '配乐「' + bg + '」'].filter(Boolean).join(' ＋ ');
@@ -40,7 +47,7 @@ const soundDesk = (() => {
   function play(sound, button, video) {
     stop();
     const id = 'bgm-' + sound.musicTrack;
-    const audio = new Audio(pageEngine ? pageEngine.sampleURL(id) : id + '.mp3');
+    const audio = new Audio(sound.musicId ? audioURL(sound.musicId) : pageEngine ? pageEngine.sampleURL(id) : id + '.mp3');
     listening = { audio, button, video };
     audio.volume = sound.musicVolume / 100 * (video ? video.volume : 1);
     if (video) {
@@ -73,17 +80,23 @@ const soundDesk = (() => {
   }
   function mount(el, plan) {
     const sound = plan ? soundSettings(plan) : home();
-    const follows = !plan && !choices.musicTrack;
+    const follows = !plan && !choices.musicTrack && !sound.musicId;
+    const local = !pageEngine && !hosted && !publicDemo;
     const options = Object.entries(music).map(([key, name]) =>
       '<option value="' + key + '"' + (!follows && sound.musicTrack === key ? ' selected' : '') + '>' + name + '</option>');
     if (!plan) options.unshift('<option value="">跟随场景 · ' + music[recommendMusic(activeStyle())].split(' · ')[0] + '</option>');
+    if (sound.musicId) options.push('<option selected value="generated">' + trackTitle(sound) + '</option>');
     el.innerHTML =
       '<label><input type="checkbox" data-original>保留原声</label>' +
       '<label><input type="checkbox" data-music>背景音乐</label>' +
       '<select aria-label="背景音乐曲目">' + options.join('') + '</select>' +
       '<button type="button" data-listen>试听</button>' +
       '<label class="sound-gain">音量<input aria-label="背景音乐音量" type="range" min="1" max="100"><output></output></label>' +
-      '<small aria-live="polite" data-hint></small>';
+      (local ? '<button type="button" data-studio>✦ AI 音频</button>' : '') +
+      '<small aria-live="polite" data-hint></small>' +
+      (sound.voiceId ? '<div class="voice-mix"><label>AI 配音<input type="range" min="1" max="100" aria-label="配音音量"><output></output></label>' +
+        '<audio controls preload="none"></audio><button type="button">移除配音</button></div>' : '') +
+      '<div class="music-match"></div>';
     const pick = el.querySelector('select'), original = el.querySelector('[data-original]');
     const enabled = el.querySelector('[data-music]'), range = el.querySelector('input[type=range]');
     const listen = el.querySelector('[data-listen]');
@@ -96,7 +109,47 @@ const soundDesk = (() => {
     original.onchange = () => update({ muted: !original.checked });
     enabled.checked = sound.musicEnabled;
     enabled.onchange = () => update({ musicEnabled: enabled.checked });
-    pick.onchange = () => update({ musicEnabled: true, musicTrack: pick.value });
+    pick.onchange = () => {
+      if (pick.value !== 'generated') update({ musicEnabled: true, musicTrack: pick.value, musicId: null });
+    };
+    if (local) el.querySelector('[data-studio]').onclick = () => openAudioStudio(plan);
+    const voice = el.querySelector('.voice-mix');
+    if (voice) {
+      const gain = voice.querySelector('input'), player = voice.querySelector('audio');
+      player.src = audioURL(sound.voiceId);
+      gain.value = sound.voiceVolume;
+      gain.oninput = () => {
+        voice.querySelector('output').textContent = gain.value + '%';
+        player.volume = +gain.value / 100;
+      };
+      gain.oninput();
+      gain.onchange = () => update({ voiceVolume: +gain.value });
+      voice.querySelector('button').onclick = () => update({ voiceId: null });
+    }
+    const row = el.querySelector('.music-match');
+    const pickInfo = suggestion(plan);
+    if (pickInfo) {
+      const why = document.createElement('span');
+      why.textContent = pickInfo.reason;
+      row.append(why);
+      for (const track of [pickInfo.track, pickInfo.alt]) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = (track === pickInfo.track ? '推荐 · ' : '备选 · ') + music[track].split(' · ')[0];
+        btn.setAttribute('aria-pressed', String(sound.musicEnabled && !sound.musicId && sound.musicTrack === track));
+        btn.onclick = () => update({ musicEnabled: true, musicTrack: track, musicId: null,
+          musicVolume: sound.voiceId || (!sound.muted && count(plan || { media: assets })) ? 25 : pickInfo.volume });
+        row.append(btn);
+      }
+    }
+    if (local && plan) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = '按镜头 AI 选曲';
+      btn.onclick = () => scoreTimeline(plan, btn);
+      row.append(btn);
+    }
+    row.hidden = !row.childElementCount;
     range.disabled = !sound.musicEnabled;
     range.value = sound.musicVolume;
     range.oninput = () => {
@@ -136,7 +189,7 @@ const soundDesk = (() => {
     if (video) {
       const sound = home();
       video.parentElement.querySelector('small').textContent = sound.musicEnabled
-        ? '样片配乐 · ' + music[sound.musicTrack].split(' · ')[0] : '内置样片无原声 · 可开启配乐';
+        ? '样片配乐 · ' + trackTitle(sound) : '内置样片无原声 · 可开启配乐';
       if (!video.paused && sound.musicEnabled) play(sound, null, video);
     }
   }
@@ -145,5 +198,8 @@ const soundDesk = (() => {
     if (!choices.musicTrack) delete choices.musicTrack;
     refresh();
   }
-  return { mount, refresh, sample, home, choose, stop, summary };
+  function planningChoices() {
+    return { ...home(), followMusic: !choices.musicTrack && !choices.musicId, followVolume: choices.musicVolume == null };
+  }
+  return { mount, refresh, sample, home, planningChoices, choose, stop, summary, suggestion, audioURL };
 })();

@@ -7,6 +7,7 @@ import { BlockList, isIP } from 'node:net';
 import { request as https } from 'node:https';
 import { request as http } from 'node:http';
 
+import { musicContext, musicMatches, musicBrief } from './core/music.mjs';
 import { basePath, discoverModels, modelID, parseProviderReply, protocolOf, providerRequest } from './core/providers.mjs';
 import {
   ModelError,
@@ -344,6 +345,7 @@ export function createModels(data, { managed = false, folder = join(data, 'confi
       const clips = validateEdit(result, context.candidates, context.limit, context.effects);
       return {
         clips,
+        score: result.score,
         planning: { mode: 'model', label: model.label || model.model, frames: options.frames === true },
       };
     } catch (e) {
@@ -361,6 +363,20 @@ export function createModels(data, { managed = false, folder = join(data, 'confi
     });
   }
   let refining = false;
+  async function score(body) {
+    check(!managed && localRelay && usage && !refining && body.confirmed === true, '请确认本机选曲请求，或等待上次调用结束');
+    refining = true;
+    try {
+      const profile = find(await choices(), body);
+      check(profile, '请先选择可用模型');
+      const context = musicContext(body);
+      await usage.chat();
+      const result = await requestJSON(profile, JSON.stringify(context), 45000, null, true, musicBrief);
+      return musicMatches(context, parseProviderReply(profile, result));
+    } finally {
+      refining = false;
+    }
+  }
   async function refine(body) {
     check(!managed && !refining, '暂时无法使用对话精修');
     refining = true;
@@ -399,5 +415,5 @@ export function createModels(data, { managed = false, folder = join(data, 'confi
     const p = (await read()).find((p) => supportsVideo(p) && (!id || p.id === id));
     if (p) return { id: p.id, revision: safe(p).revision, origin: new URL(p.baseUrl).origin, apiKey: p.apiKey };
   }
-  return { profiles, change, probe, assist, refine, videoProfile };
+  return { profiles, change, probe, assist, refine, score, videoProfile };
 }

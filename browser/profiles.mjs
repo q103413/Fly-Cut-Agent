@@ -63,7 +63,7 @@ async function call(p, content, signal, timeout = 60000) {
   try {
     if (p.managed) {
       return await readJSON(
-        await fetch('/api/plan', {
+        await fetch('./api/plan', {
           ...options,
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-FlyCut': '1' },
@@ -96,7 +96,7 @@ export async function profiles(action = '', data = {}) {
   if (!action) {
     if (hasGateway) {
       const result = await readJSON(
-        await fetch('/api/models', {
+        await fetch('./api/models', {
           cache: 'no-store',
           redirect: 'error',
           signal: AbortSignal.timeout(6000),
@@ -141,6 +141,7 @@ export async function assist(options, context, progress, signal) {
     const answer = p.managed ? parseCompletion(response) : parseProviderReply(p, response);
     return {
       clips: validateEdit(answer, context.candidates, context.limit, context.effects),
+      score: answer.score,
       planning: { mode: 'model', label: p.label || p.model, frames: options.frames === true },
     };
   } catch (e) {

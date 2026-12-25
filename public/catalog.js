@@ -42,14 +42,37 @@ globalThis.FlyCutCatalog = (() => {
     'drift', 'rush', 'haze', 'lemon', 'drift', 'drift', 'drift', 'rush', 'lemon',
     'rush', 'rush', 'haze', 'lemon', 'drift', 'silk', 'rush', 'rush', 'haze', 'drift', 'rush', 'silk',
   ];
-  const recommendMusic = (style) => recommendations[style?.cover] || 'haze';
-  function soundSettings({ muted, musicEnabled, musicTrack = 'drift', musicVolume = 35 }) {
+  // One Gemini 3.8 Flash batch, using only built-in scene descriptors and music IDs.
+  const musicPicks = {
+    0: { track: 'drift', alt: 'silk', volume: 58, reason: '电子铺底配舒展长镜，旅途开阔感足，备选弦乐添东方意境',
+      style: '旅行氛围电子，110BPM，合成器铺底与清脆拨弦，首秒风声扫频起势，尾段留白收束。' },
+    1: { track: 'rush', alt: 'drift', volume: 75, reason: '高燃脉冲契合短镜头快切，首秒爆发强，备选电子作稳态反差',
+      style: '高燃运动电子，138BPM，重低音与紧致军鼓，首秒反拍冲击吸睛，落点干脆利落收尾。' },
+    2: { track: 'haze', alt: 'lemon', volume: 36, reason: '舒缓钢琴为慢叙留出原声与口播空间，备选轻快曲调增生活气息',
+      style: '温润叙事钢琴，76BPM，原声钢琴与轻柔大提琴，首秒单音泛音点题，末拍自然衰减留白。' },
+    3: { track: 'lemon', alt: 'drift', volume: 52, reason: '轻快弹跳节奏咬合特写切换，明快不抢人声，备选电子增摩登感',
+      style: '轻快流行律动，104BPM，清亮吉他与轻敲击，首秒气泡弹跳音抓耳，中后段稳态收落。' },
+    6: { track: 'drift', alt: 'haze', volume: 55, reason: '舒展电子呼应海风慢切与开阔视野，备选钢琴强化落日松弛感',
+      style: '海岸Chill电子，108BPM，温暖电钢与宽广合成器，首秒浪涌滤波渐入，八秒处平稳收尾。' },
+    7: { track: 'rush', alt: 'lemon', volume: 78, reason: '紧凑鼓组匹配极速短切，推背感足，备选轻快节奏制造反差张力',
+      style: '硬核脉冲电子，140BPM，失真贝斯与急促踩镲，首秒引擎噪点切入，五秒满拍骤停定格。' },
+    8: { track: 'lemon', alt: 'rush', volume: 65, reason: '明快律动衬托聚会活力与笑声，备选高燃脉冲适合高潮转场段落',
+      style: '阳光放克流行，116BPM，切分吉他与清脆拍手声，首秒明亮和弦抓耳，欢快落于强拍。' },
+    15: { track: 'rush', alt: 'silk', volume: 72, reason: '霓虹冷感配高频鼓点契合短切，备选国风弦乐营造东方赛博反差',
+      style: '暗夜合成器波，136BPM，琶音器与工业鼓组，首秒霓虹电流脉冲切入，末段低音下潜收束。' },
+  };
+  const recommendMusic = (style) => musicPicks[style?.cover]?.track || recommendations[style?.cover] || 'haze';
+  function soundSettings({ muted, musicEnabled, musicTrack = 'drift', musicVolume = 35, musicId, voiceId, voiceVolume = 85 }) {
     if (typeof musicTrack !== 'string' || !Object.hasOwn(music, musicTrack))
       throw Error('请从内置曲库选择背景音乐');
     if (!Number.isInteger(musicVolume) || musicVolume < 1 || musicVolume > 100)
       throw Error('背景音乐音量应为 1 到 100 的整数');
-    return { muted: !!muted, musicEnabled: musicEnabled === true, musicTrack, musicVolume };
+    for (const id of [musicId, voiceId])
+      if (id != null && (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id))) throw Error('音频引用无效');
+    if (!Number.isInteger(voiceVolume) || voiceVolume < 1 || voiceVolume > 100) throw Error('配音音量应为 1 到 100 的整数');
+    return { muted: !!muted, musicEnabled: musicEnabled === true, musicTrack, musicVolume,
+      ...(musicId && { musicId }), ...(voiceId && { voiceId, voiceVolume }) };
   }
   const covers = [...scenes, ...hits].sort((a,b) => a.cover - b.cover);
-  return { scenes, hits, covers, posts, music, recommendMusic, soundSettings, sheet: { columns: 8, rows: 6, width: 480, height: 270 } };
+  return { scenes, hits, covers, posts, music, musicPicks, recommendMusic, soundSettings, sheet: { columns: 8, rows: 6, width: 480, height: 270 } };
 })();

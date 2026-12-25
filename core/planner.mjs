@@ -4,7 +4,8 @@ export { effects };
 const rate = 25,
   snap = (t) => Math.round(t * rate) / rate;
 export const sizes = { '16:9': [1280, 720], '1:1': [960, 960], '9:16': [720, 1280], '4:5': [864, 1080] };
-import { covers, scenes, hits, postOf, recommendMusic, soundSettings } from './catalog.mjs';
+import { covers, scenes, hits, music, postOf, recommendMusic, soundSettings } from './catalog.mjs';
+import { musicMatches } from './music.mjs';
 export const themes = covers.map((item) => item.name);
 function sample(all, n) {
   if (all.length <= n) return all;
@@ -225,7 +226,8 @@ export function createPlanner({ load, describe, frame }) {
     progress(0.9, '匹配镜头并编排时间线');
     const candidates = [];
     let clips = select(slots, pool, limit || 60, effect, candidates);
-    let planning = { mode: 'builtin' };
+    let planning = { mode: 'builtin' }, scorePick;
+    const original = !!input.voiceId || (!input.muted && media.some(m => m.hasAudio));
     if (input.assist?.id && models) {
       extendCandidates(candidates, pool, effect === 'match' ? 'cut' : effect);
       const result = await models.assist(
@@ -235,6 +237,7 @@ export function createPlanner({ load, describe, frame }) {
           slots,
           reference,
           scene: mode === 2 ? '上传参考' : title,
+          soundtrack: { music, original },
           ratio,
           limit: limit || 60,
           initial: clips.length,
@@ -246,15 +249,30 @@ export function createPlanner({ load, describe, frame }) {
       );
       if (result.clips) clips = result.clips;
       planning = result.planning;
+      if (result.score && planning.mode === 'model') {
+        const cover = style?.cover ?? -1;
+        try {
+          [scorePick] = musicMatches({ scenes: [{ cover }], original }, { matches: [{ ...result.score, cover }] });
+        } catch {
+          // A bad optional recommendation never invalidates a usable shot list.
+        }
+      }
     }
     signal.throwIfAborted();
     if (post !== 'none') clips = clips.map((clip) => ({ ...clip, post }));
     return {
       title,
+      musicCover: style?.cover ?? -1,
       width,
       height,
       fps: rate,
-      ...soundSettings({ musicTrack: recommendMusic(style), ...input }),
+      ...(scorePick && { scorePick }),
+      ...soundSettings({ musicTrack: recommendMusic(style), ...input,
+        ...(scorePick && input.followMusic === true && !input.musicId && {
+          musicTrack: scorePick.track,
+          ...(input.followVolume === true && { musicVolume: scorePick.volume }),
+        }),
+      }),
       intensity,
       ...(mode ? { referenceShots: slots.map(({ start, end, kind }) => ({ start, end, kind })) } : {}),
       clips,

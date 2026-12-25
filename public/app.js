@@ -30,6 +30,7 @@ const $ = (id) => document.getElementById(id),
   dlg = $('modal'),
   notice = $('notice');
 const icons = {
+  next: 'M9 5l7 7-7 7',
   workspace: 'M3 5q0-2 2-2h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2Z M3 15h18 M9 15v6 M10 7l4 2-4 2Z',
   folder: 'M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10q0 2-2 2H4q-2 0-2-2Z M2 10h20',
   info: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M12 11v5 M12 7v.5',
@@ -76,13 +77,13 @@ const total = (p) => p.clips.reduce((a, c) => a + c.duration, 0).toFixed(2);
 const poster =
   pageEngine?.poster ||
   ((id) =>
-    /^p\d+$/.test(id) ? id.slice(1) + '.jpg' : /^r\d+$/.test(id) ? hits[+id.slice(1)].cover + '.jpg' : '/thumb/' + id + '.jpg');
+    /^p\d+$/.test(id) ? id.slice(1) + '.jpg' : /^r\d+$/.test(id) ? hits[+id.slice(1)].cover + '.jpg' : './thumb/' + id + '.jpg');
 const preview =
   pageEngine?.preview ||
   ((c) =>
     /^p/.test(c.id) || draft.media.find((m) => m.id === c.id)?.type === 'image'
       ? poster(c.id)
-      : '/api/frame?id=' + c.id + '&t=' + (c.start + c.duration * 0.5).toFixed(3));
+      : './api/frame?id=' + c.id + '&t=' + (c.start + c.duration * 0.5).toFixed(3));
 let refs = [],
   assets = [],
   ref = null,
@@ -98,13 +99,17 @@ let refs = [],
 const show = (html, view = '') => {
   $('styles').querySelector('video')?.pause();
   soundDesk.stop();
+  document.querySelectorAll('.voice-mix audio').forEach(a => a.pause());
   dlg.className = view;
   dlg.innerHTML = html;
   window.FlyCutTalk?.mount(view);
   if (!dlg.open) dlg.showModal();
   dlg.scrollTop = 0;
 };
-dlg.addEventListener('close', () => soundDesk.stop());
+dlg.addEventListener('close', () => {
+  soundDesk.stop();
+  dlg.querySelectorAll('audio').forEach(a => a.pause());
+});
 function closeBox() {
   if (!jobID) {
     dlg.querySelector('video')?.pause();
@@ -126,7 +131,7 @@ const msg = (t) => {
 async function api(route, body) {
   if (pageEngine) return pageEngine.run(route, body);
   const r = await fetch(
-    '/api/' + route,
+    './api/' + route,
     body === undefined
       ? {}
       : { method: 'POST', headers: { 'X-FlyCut': '1' }, body: JSON.stringify(body) },
@@ -162,6 +167,7 @@ function moveAsset(index, delta) {
 }
 function library() {
   soundDesk.refresh();
+  $('studioDemo').querySelector('span').textContent = assets.length ? '继续剪辑' : '试剪示例';
   $('count').textContent = assets.length ? assets.length + ' 个素材' : '最多 24 个';
   $('library').innerHTML = assets.length
     ? '<div class="list">' +
@@ -190,11 +196,11 @@ function library() {
         .join('') +
       '</div><div class="buttons"><button class="primary" onclick="$(\'files\').click()">＋ 继续添加</button><button onclick="assets=[];library()">清空列表</button></div>'
     : '<div class="drop" id="dropzone"><div class="fan" aria-hidden="true"><img alt="" src="' +
-      poster('p7') +
+      poster('p18') +
       '"><img alt="" src="' +
-      poster('p8') +
+      poster('p11') +
       '"><img alt="" src="' +
-      poster('p6') +
+      poster('p17') +
       '"><span class="play-mark">' + icon('play', 19) + '</span><i class="launch-ring"><i class="orbit-light"></i><i class="orbit-light"></i></i><i class="beam"></i><span class="rising"></span></div><button class="primary" onclick="$(\'files\').click()">' +
       icon('cloud', 21) +
       (pageEngine ? '选择本地素材' : '上传素材') +
@@ -258,7 +264,7 @@ async function showRefs() {
 function reuse(i) {
   URL.revokeObjectURL(refUrl);
   ref = refs[i];
-  refUrl = pageEngine ? pageEngine.referenceURL(ref.id) : '/api/reference?id=' + ref.id;
+  refUrl = pageEngine ? pageEngine.referenceURL(ref.id) : './api/reference?id=' + ref.id;
   mode(2);
 }
 $('fx').onchange = () => {
@@ -373,7 +379,7 @@ function sendMedia(file, signal, update) {
   if (pageEngine) return api(route, file);
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open('POST', '/api/' + route);
+    request.open('POST', './api/' + route);
     request.setRequestHeader('X-FlyCut', '1');
     request.responseType = 'json';
     request.upload.onprogress = (e) => update(e.loaded);
@@ -491,64 +497,6 @@ async function purge() {
   closeBox();
   msg('素材缓存已清理。');
 }
-function planningProgress(media) {
-  show(
-    '<h2>' + icon('spark', 24) + 'AI 正在剪辑' +
-      '<small id="percent" class="right">0%</small></h2><div id="stage" class="scan-stack"></div>' +
-      '<div class="strip" id="progressStrip"></div><p id="tasktext" role="status">准备中</p>' +
-      '<progress id="meter" max="1" value="0"></progress>' +
-      '<div class="buttons"><button id="canceljob" onclick="cancelJob()">取消任务</button></div>',
-    'progress',
-  );
-  const stage = $('stage'), strip = $('progressStrip');
-  const thumbs = (items) => items.map((m) => {
-    const image = new Image();
-    image.src = poster(m.id);
-    image.dataset.id = m.id;
-    image.alt = '';
-    return image;
-  });
-  strip.replaceChildren(...thumbs(media));
-  let last = -1;
-  function highlight(index, complete) {
-    if (index === last && !complete) return;
-    last = index;
-    const items = Array.from(strip.children);
-    items.forEach((img, i) => img.classList.toggle('lit', complete || i <= index));
-    const start = Math.max(0, Math.min(index - 2, items.length - 5));
-    const cards = items.slice(start, start + 5).map((img, i) => {
-      const card = img.cloneNode();
-      const d = start + i - index;
-      card.style.setProperty('--offset', d);
-      card.style.setProperty('--depth', Math.abs(d));
-      card.className = d === 0 ? 'focus' : '';
-      return card;
-    });
-    stage.replaceChildren(...cards);
-    stage.classList.toggle('scanning', !complete);
-    if (!complete || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const active = stage.querySelector('.focus');
-    const from = stage.getBoundingClientRect(), to = items[index].getBoundingClientRect();
-    const dx = to.x + to.width / 2 - from.x - from.width / 2;
-    const dy = to.y + to.height / 2 - from.y - from.height / 2;
-    active.animate([
-      { transform: 'translateY(-28px) scale(.75)', opacity: 0 },
-      { transform: 'none', opacity: 1, offset: 0.42 },
-      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.2)', opacity: 0.25 },
-    ], { duration: 420, easing: 'ease-in-out' });
-  }
-  highlight(0, false);
-  const update = (result) => {
-    $('meter').value = result.value;
-    $('percent').textContent = Math.round(result.value * 100) + '%';
-    $('tasktext').textContent = result.done ? '镜头已排入时间线' : result.label;
-    if (result.done) strip.replaceChildren(...thumbs(result.result.clips));
-    const index = media.findIndex((m) => m.id === result.focus);
-    if (result.done) highlight(strip.children.length - 1, true);
-    else if (index >= 0) highlight(index, false);
-  };
-  return { update, finish: () => wait(matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 430) };
-}
 async function cancelJob() {
   if (!jobID) return;
   if (stopFlightPreview) return stopFlightPreview();
@@ -563,7 +511,7 @@ async function run(action, body, auto = false) {
   msg('');
   let progress;
   try {
-    progress = rendering ? compositionProgress(body) : planningProgress(assets);
+    progress = rendering ? compositionProgress(body) : planningProgress(assets, body, auto);
     $('canceljob').disabled = true;
     jobID = (await api(action, body)).id;
     $('canceljob').disabled = false;
@@ -577,6 +525,7 @@ async function run(action, body, auto = false) {
         jobID = null;
         if (rendering) {
           if (publicDemo) historyList.unshift(result.result);
+          refreshShelf();
           finished(result.result);
           window.FlyCutTalk?.notice('合成完成，可以说“播放”“下载成片”或“继续精修”。');
           return;
@@ -616,7 +565,7 @@ function begin(review = false) {
   }
   if (tab === 2 && !ref) return msg('请先上传参考视频');
   run('plan', {
-    ...soundDesk.home(),
+    ...soundDesk.planningChoices(),
     ids: assets.map((m) => m.id),
     mode: tab,
     ref: ref?.id,
@@ -819,10 +768,10 @@ async function saveEdit() {
     edit();
   }
 }
-const movieURL = (w) => (pageEngine ? w.videoURL : '/out/' + w.key + '.mp4');
+const movieURL = (w) => (pageEngine ? w.videoURL : './out/' + w.key + '.mp4');
 function finished(w) {
   const video = movieURL(w);
-  const project = pageEngine ? w.projectURL : '/out/' + w.key + '.json?download';
+  const project = pageEngine ? w.projectURL : './out/' + w.key + '.json?download';
   const ext = pageEngine ? w.ext : 'mp4';
   show(
     heading(w.title + ' · 成片') +
@@ -851,7 +800,7 @@ function finished(w) {
       ext.toUpperCase() +
       '</a></div><p><small>' +
       'OpenReel 工程记录镜头、时长和转场，不包含原素材。' +
-      (w.musicEnabled ? '配乐已写入成片，不随 JSON 导出。' : '') +
+      (w.musicEnabled || w.voiceId ? '配乐和配音仅写入成片，不随 JSON 导出。' : '') +
       (w.clips.some(c => c.post && c.post !== 'none') ? '动态光效只写入成片。' : '') +
       (publicDemo
         ? '演示作品约 2 小时后清理，请在刷新或离开前下载成片和工程。'
@@ -865,34 +814,20 @@ function finished(w) {
   player.onplaying = () => { start.hidden = true; };
   const play = () => player.play().catch(() => { start.hidden = false; });
   start.onclick = play;
-  play();
+  if (studioHidden()) start.hidden = false;
+  else play();
 }
 async function works() {
   if (jobID) return;
-  if (!publicDemo) historyList = await api('works');
-  show(
-    heading(pageEngine || publicDemo ? '我的作品 · 当前页面' : '我的作品') +
-      (historyList.length
-        ? historyList
-            .map(
-              (w, i) =>
-                '<div class="row"><video style="width:78px;height:60px" preload="metadata" muted src="' +
-                movieURL(w) +
-                '#t=0.1"></video><span>' +
-                esc(w.title) +
-                '<br><small>' +
-                new Date(w.date).toLocaleDateString() +
-                ' · ' +
-                total(w) +
-                ' 秒</small></span><button onclick="draft=structuredClone(historyList[' +
-                i +
-                ']);undo=[];lastAction=\'\';finished(draft)">查看</button><button onclick="removeWork(' +
-                i +
-                ')">' + (publicDemo ? '移出列表' : '删除') + '</button></div>',
-            )
-            .join('')
-        : '<p>这里会保存已合成的影片。使用示例素材，试剪第一条视频。</p><div class="buttons"><button class="primary" onclick="closeBox();demo()">试剪示例</button></div>'),
-  );
+  try {
+    if (!publicDemo) historyList = await api('works');
+    show(heading(pageEngine || publicDemo ? '我的作品 · 当前页面' : '我的作品') +
+      '<div class="work-grid" id="allProjects"></div>', 'work-list');
+    workCards($('allProjects'), historyList, true);
+    workCards($('recentProjects'), historyList.slice(0, 4));
+  } catch (error) {
+    show(heading('我的作品') + '<p>' + esc(error.message) + '</p>');
+  }
 }
 async function removeWork(i) {
   if (publicDemo) {

@@ -1,6 +1,6 @@
 // Produces a self-contained, classic-script HTML document that also works via file://.
 import { build } from 'esbuild';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, copyFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { covers, hits, posts, music } from '../core/catalog.mjs';
 import { system } from '../core/protocol.mjs';
@@ -53,16 +53,17 @@ const notices = [
     ].map(text),
   )),
 ];
-const css = (await text('public/style.css')) + '\n' + (await text('browser/browser.css'));
+const css = (await text('public/style.css')) + '\n' + (await text('public/studio.css')) + '\n' + (await text('browser/browser.css'));
 const scripts = [
   bundle.outputFiles[0].text,
-  ...(await Promise.all(['commands', 'blast', 'arcade', 'flight-effects', 'composition', 'sound', 'app', 'models', 'dialogue', 'home'].map((name) => text('public/' + name + '.js')))),
+  ...(await Promise.all(['commands', 'blast', 'arcade', 'flight-effects', 'composition', 'planning', 'sound', 'app', 'models', 'dialogue', 'studio', 'home'].map((name) => text('public/' + name + '.js')))),
 ];
 const emblem = 'data:image/svg+xml;base64,' + await encoded('public/flycut.svg');
-const cinema = 'data:image/jpeg;base64,' + await encoded('public/cinema.jpg');
+const studio = 'data:image/jpeg;base64,' + await encoded('public/studio.jpg');
 const html = (await text('public/index.html'))
   .replaceAll('"flycut.svg"', '"' + emblem + '"')
-  .replace('"cinema.jpg"', '"' + cinema + '"')
+  .replace('    <link rel="stylesheet" href="studio.css" />', '')
+  .replace('"studio.jpg"', '"' + studio + '"')
   .replace(
     '<link rel="stylesheet" href="style.css" />',
     () => '<style>' + css + '</style>',
@@ -90,6 +91,14 @@ if (/<script[^>]+src=|<link[^>]+stylesheet/.test(html)) throw Error('Unexpected 
 await mkdir('dist', { recursive: true });
 await mkdir('gateway/embed', { recursive: true });
 await writeFile('dist/FlyCut.html', html);
+const panel = 'dist/LinkeAI/flycut';
+await mkdir(panel, { recursive: true });
+await Promise.all([
+  copyFile('dist/FlyCut.html', panel + '/index.html'),
+  copyFile('integration/flycut-panel.mjs', panel + '/flycut-panel.mjs'),
+  copyFile('public/studio.jpg', panel + '/studio.jpg'),
+  copyFile('integration/README.md', 'dist/LinkeAI/README.md'),
+]);
 await writeFile('gateway/embed/index.html', html.replace('data-gateway="false"', 'data-gateway="true"'));
 await writeFile('gateway/embed/instructions.txt', system);
 console.log('Standalone HTML built:', Buffer.byteLength(html), 'bytes');

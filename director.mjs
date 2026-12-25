@@ -42,6 +42,20 @@ export async function frame(m, time, thumb = false, signal) {
     throw Error('无法读取视频画面，请换用标准 MP4 或 JPG');
   return stdout;
 }
+export async function inspectAudio(path, id, name, size, role) {
+  const { stdout } = await exec(process.env.FFPROBE_PATH || 'ffprobe', [
+    '-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist', 'mp3,wav,ogg,flac,aac,mov,mp4,m4a,3gp,3g2,mj2',
+    '-select_streams', 'a:0', '-show_entries', 'format=duration,format_name:stream=codec_name,channels',
+    '-of', 'json', path,
+  ], { timeout: 20000, windowsHide: true });
+  const { streams, format } = JSON.parse(stdout);
+  const ext = { mp3: 'mp3', wav: 'wav', ogg: 'ogg', flac: 'flac', aac: 'aac', mov: 'm4a' }[format.format_name.split(',')[0]];
+  const sourceDuration = Number(format.duration);
+  if (!ext || !streams[0]?.channels || streams[0].channels > 8 || !Number.isFinite(sourceDuration) ||
+      sourceDuration <= 0 || sourceDuration > 1200) throw Error('请检查音频格式或时长');
+  return { id, name: name.replace(/\.\w+$/, '.' + ext), type: 'audio', size, role, sourceDuration };
+}
+
 export async function inspect(path, id, name, size, thumb) {
   const { stdout } = await exec(
     process.env.FFPROBE_PATH || 'ffprobe',

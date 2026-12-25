@@ -90,3 +90,27 @@ test('Connection tests and dialogue cannot bypass a zero budget', async t => {
   await assert.rejects(models.refine({ ...profile, prompt: '缩短开头', shots: [{ duration: 1, effect: 'cut' }] }),
     /今日剩余 0 点/);
 });
+
+test('Audio shares the global ledger and has independent atomic caps at both boundaries', async t => {
+  const folder = await temp(t), env = { FLYCUT_AUDIO_DAILY_POINTS:'120', FLYCUT_AUDIO_MONTHLY_POINTS:'140' };
+  let now = Date.parse('2026-03-05T10:00:00Z');
+  const usage = createUsage(folder, { env, now:() => now });
+  const music = { model:'suno-v6', params:{} };
+  const speech = n => ({ model:'doubao-seed-tts-3.0', prompt:'字'.repeat(n), params:{} });
+  const results = await Promise.allSettled([usage.media(music),usage.media(music)]);
+  assert.equal(results.filter(r => r.status === 'fulfilled').length,1);
+  await assert.rejects(usage.media(speech(1)),/今日音频/);
+  await usage.chat();
+  assert.equal((await usage.status()).today,160);
+  now += 86400000;
+  await assert.rejects(usage.media(speech(101)),/本月音频/);
+  env.FLYCUT_DAILY_POINTS = '0';
+  await assert.rejects(usage.media(speech(90)));
+  assert.equal((await usage.status()).audio.total,120);
+  env.FLYCUT_DAILY_POINTS = '500';
+  await usage.media(speech(100));
+  assert.equal((await usage.status()).audio.total,140);
+  env.FLYCUT_AUDIO_MONTHLY_POINTS = '0';
+  await assert.rejects(usage.media(speech(1)));
+  assert.equal((await usage.status()).total,180);
+});

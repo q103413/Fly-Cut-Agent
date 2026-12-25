@@ -106,7 +106,7 @@ test(
     assert(scripts.includes('catalog.js') && scripts.indexOf('catalog.js') < scripts.indexOf('app.js'));
     assert(scripts.indexOf('dialogue.js') > scripts.indexOf('app.js'));
     assert(scripts.includes('home.js'));
-    for (const [name, mime] of [['flycut.svg', 'image/svg+xml'], ['cinema.jpg', 'image/jpeg']]) {
+    for (const [name, mime] of [['flycut.svg', 'image/svg+xml'], ['cinema.jpg', 'image/jpeg'], ['studio.jpg', 'image/jpeg']]) {
       const asset = await fetch(url + '/' + name, { method: 'HEAD' });
       assert.equal(asset.status, 200, name);
       assert.equal(asset.headers.get('content-type'), mime);

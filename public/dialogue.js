@@ -447,6 +447,7 @@
   }
   mic.onclick = toggleVoice;
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopListening(); });
+  document.addEventListener('flycutvisibilitychange', () => { if (studioHidden()) stopListening(); });
   window.addEventListener('pagehide', stopListening);
   document.addEventListener('keydown', (event) => {
     if (event.altKey && event.code === 'KeyV' && !event.repeat && (!dlg.open || dlg.contains(root))) {

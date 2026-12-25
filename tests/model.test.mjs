@@ -112,7 +112,7 @@ test(
             ];
       if (mode === 'invalid') clips = [{ index: 999 }];
       const content =
-        mode === 'junk' ? secret : '\x60\x60\x60json\n' + JSON.stringify({ clips }) + '\n\x60\x60\x60';
+        mode === 'junk' ? secret : '\x60\x60\x60json\n' + JSON.stringify({ clips, score: { track:'silk', alt:'rush', volume:44, reason:'弦乐配慢镜头', style:'温暖弦乐' } }) + '\n\x60\x60\x60';
       res.end(JSON.stringify({ choices: [{ message: { content } }] }));
     });
     mock.listen(0, '127.0.0.1');
@@ -196,8 +196,11 @@ test(
     mode = 'normal';
     const local = await plan();
     assert.equal(calls.length, 2);
-    const cut = await plan({ assist: { ...first, prompt: '前两段对调' } });
+    const cut = await plan({ followMusic:true, followVolume:true, assist: { ...first, prompt: '前两段对调' } });
     assert.equal(cut.planning.mode, 'model');
+    assert.equal(cut.musicTrack, 'silk');
+    assert.equal(cut.musicVolume, 44);
+    assert.equal(cut.scorePick.alt, 'rush');
     assert.deepEqual(
       cut.clips.map((x) => x.id),
       [local.clips[1].id, local.clips[0].id],
@@ -213,7 +216,9 @@ test(
     const movie = await done((await api('render', cut)).id);
     assert.equal((await fetch(url + '/out/' + movie.key + '.mp4')).status, 200);
     assert.equal(calls.at(-1), plain);
-    const hot = await plan({ mode: 1, assist: second });
+    const hot = await plan({ mode: 1, musicTrack: 'lemon', musicVolume: 21, assist: second });
+    assert.equal(hot.musicTrack, 'lemon');
+    assert.equal(hot.musicVolume, 21);
     assert.equal(hot.planning.mode, 'model');
     assert.equal(calls.at(-1).body.model, 'vision');
     assert(!calls.at(-1).raw.includes('image_url'));

@@ -142,3 +142,69 @@ test('Uncertain submissions are recovered by ID without recharging. Bad task fil
   assert.equal(sent,1);
   assert(!JSON.stringify(await service.list()).includes('mock-credential'));
 });
+
+test('Audio payloads follow each provider and ignore hidden form values', async () => {
+  const suno = { model:'suno-v6', prompt:'静谧弦乐' };
+  assert.deepEqual((await generationPayload({ ...suno, mv:'v6-mini', lyrics:'skip' })).params,
+    { make_instrumental:'instrumental', mv:'v6-mini' });
+  const song = await generationPayload({ ...suno, mode:'song', prompt:'', lyrics:'测试', vocal_gender:'f' });
+  assert.equal(song.params.lyrics,'测试');
+  assert.equal(song.params.vocal_gender,'f');
+  await assert.rejects(generationPayload({ ...suno, prompt:'', lyrics:'test' }));
+  const hailuo = { model:'music-2.5+', prompt:'轻音乐' };
+  await assert.rejects(generationPayload({ ...hailuo, mode:'song' }));
+  assert.deepEqual((await generationPayload(hailuo)).params,
+    { is_instrumental:'instrumental', sample_rate:'44100', bitrate:'256000' });
+  const voice = { model:'doubao-seed-tts-3.0', prompt:'测试朗读', speed:'0.75', format:'ogg_opus', language_code:'yue' };
+  const { params } = await generationPayload(voice);
+  assert.equal(params.sample_rate,'48000');
+  assert.equal(params.language_code,'yue');
+  await assert.rejects(generationPayload({ ...voice, speed:'12' }));
+  await assert.rejects(generationPayload({ ...voice, prompt:'a'.repeat(1001) }));
+});
+
+test('Suno exposes both tracks without signed URLs, and reuses the selected download', async t => {
+  const folder = await temp(t), downloads = [], media = new Map();
+  const engine = await createGeneration({ folder, profile, pollMs:15,
+    call:async (_, id) => id ? { task_id:id, is_final:true, state:'success',
+      result_url:['https://cdn.example.org/a?private=1','https://cdn.example.org/b?private=2'] } : { task_id:'two' },
+    getMedia:async id => media.get(id),
+    importResult:async (url, name, format, role) => {
+      downloads.push(url);
+      assert.equal(format, 'mp3');
+      assert.equal(role, 'music');
+      media.set(name, { id:name, type:'audio' });
+      return media.get(name);
+    },
+  });
+  t.after(() => engine.close());
+  const { id } = await engine.submit({ ...task(), model:'suno-v6' });
+  const result = await pollUntil(engine,id,'success');
+  assert.equal(result.tracks.length,2);
+  assert(!JSON.stringify(result).includes('private'));
+  await assert.rejects(engine.add(id,2));
+  const track = await engine.add(id,1);
+  await engine.add(id,1);
+  assert.deepEqual(downloads,['https://cdn.example.org/b?private=2']);
+  const [item] = (await engine.list()).items;
+  assert.equal(item.tracks[1].mediaId,track.id);
+  assert.equal(item.tracks[0].mediaId,undefined);
+});
+
+test('Audio polling pauses after 15 minutes and never resubmits', async t => {
+  const folder = await temp(t);
+  let now = 0, posts = 0;
+  const engine = await createGeneration({ folder, profile, now:() => now, pollMs:20,
+    call:async (_, id) => {
+      if (!id) { posts++; return { task_id:'speech' }; }
+      return { task_id:id, state:'success', is_final:true, result_url:'https://cdn.example.org/voice' };
+    },
+  });
+  t.after(() => engine.close());
+  const { id } = await engine.submit({ ...task(), model:'doubao-seed-tts-3.0' });
+  now += 900000;
+  await pollUntil(engine,id,'paused');
+  await engine.resume({ id });
+  await pollUntil(engine,id,'success');
+  assert.equal(posts,1);
+});

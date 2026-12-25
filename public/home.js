@@ -12,11 +12,11 @@
   let pointer = null;
   try { enabled = localStorage.getItem(key) !== 'off'; } catch { enabled = true; }
 
-  // Sample the upper and lower edges of cinema.jpg in the artwork's coordinates.
+  // Sample the upper and lower edges of studio.jpg in the artwork's coordinates.
   const width = 2172, height = 724;
   const edges = [
-    [371,368,354,330,302,279,256,235,218,204,190,178,169,162,156,150,145,140,134,128,122,116,112],
-    [371,375,382,397,417,436,453,468,482,494,504,514,523,531,539,546,551,555,558,560,561,559,556],
+    [487,487,487,487,487,487,467,395,318,248,181,119,86,70,70,83,91,95,77,46,23,18,40],
+    [560,560,560,560,560,550,525,506,478,449,425,411,398,373,342,310,293,285,268,223,184,146,114],
   ];
   function edge(side, x) {
     const n = Math.max(0, Math.min(21.99, x / 100)), i = Math.floor(n);
@@ -25,7 +25,7 @@
   }
 
   // Pre-render soft lights so each pass only draws sprites and short strokes.
-  const colors = ['#4deaff', '#ff59eb', '#ab83ff'];
+  const colors = ['#ffad4a', '#ff7936', '#ffd589'];
   const lights = colors.map(color => {
     const light = document.createElement('canvas');
     light.width = light.height = 128;
@@ -62,7 +62,7 @@
   }
 
   const sparks = Array.from({ length: 106 }, () => ({
-    start: Math.random(), speed: .06 + Math.random() * .23, radius: Math.random() ** 2,
+    start: Math.random(), speed: .016 + Math.random() * .049, radius: Math.random() ** 2,
     offset: (Math.random() < .5 ? 1 : -1) * (.68 + Math.random() * 2.7),
   }));
   function paint(dt) {
@@ -72,23 +72,17 @@
     ctx.globalCompositeOperation = 'lighter';
     for (const s of sparks) {
       const t = (s.start + time*s.speed) % 1;
-      const x = 50 + t*t*2180;
-      const y = 369 + s.offset * (8 + 173*t);
-      const dx = (2 + s.radius*54) * t*t * (1 + boost*4);
-      ctx.globalAlpha = (.25 + .7*s.radius) * Math.min(t*3,1);
-      ctx.strokeStyle = s.offset < 0 ? '#a4dbff' : '#ebaaff';
-      ctx.lineWidth = 1 + s.radius*2;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x+dx, y + dx*s.offset*.09);
-      ctx.stroke();
+      const x = 380 + s.start * 1780 + Math.sin(time * .8 + s.offset) * 26;
+      const y = height * (1 - t);
+      ctx.globalAlpha = (.25 + .7*s.radius) * Math.sin(t * Math.PI);
+      flare(x, y, (3 + s.radius * 12) * (1 + boost), s.offset < 0 ? 0 : 2);
     }
-    ctx.globalAlpha = .85;
-    comet(0, 70 + 2410 * ((time*.29 + .28) % 1), 1 + boost*.6);
-    comet(1, 70 + 2450 * ((time*.23 + .59) % 1), .97 + boost*.6);
-    ctx.globalAlpha = .52 + .34*Math.sin(time*3);
-    flare(1489, 156, 114, 0);
-    flare(889, 496, 66, 1);
+    ctx.globalAlpha = .50;
+    comet(0, 715 + 1810 * ((time*.135 + .28) % 1), .72 + boost*.5);
+    comet(1, 715 + 1810 * ((time*.105 + .79) % 1), .68 + boost*.5);
+    ctx.globalAlpha = .35 + .22*Math.sin(time*2);
+    flare(1105, 342, 95, 0);
+    flare(1668, 100, 57, 1);
     if (pointer) {
       ctx.globalAlpha = .65;
       flare(pointer.x, pointer.y, 81, 2);
@@ -107,7 +101,7 @@
   }
   function update() {
     const on = enabled && !system.matches;
-    const running = on && !document.hidden && !dialog.open;
+    const running = on && !studioHidden() && !dialog.open;
     root.classList.toggle('home-live', running);
     button.hidden = system.matches;
     button.setAttribute('aria-pressed', String(on));
@@ -136,6 +130,7 @@
   }).observe(hero);
   new MutationObserver(update).observe(dialog, { attributes: true, attributeFilter: ['open'] });
   document.addEventListener('visibilitychange', update);
+  document.addEventListener('flycutvisibilitychange', update);
   system.addEventListener('change', update);
   button.onclick = () => {
     enabled = !enabled;
@@ -145,8 +140,10 @@
   hero.addEventListener('pointermove', e => {
     if (!frame || e.pointerType === 'touch') return;
     const rect = canvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * width / rect.width;
-    pointer = x < 120 ? null : { x, y: (e.clientY - rect.top) * height / rect.height };
+    const scale = Math.max(rect.width / width, rect.height / height);
+    const x = (e.clientX - rect.left + (width * scale - rect.width) * .66) / scale;
+    const y = (e.clientY - rect.top + (height * scale - rect.height) * .52) / scale;
+    pointer = x < 730 ? null : { x, y };
   });
   hero.addEventListener('pointerleave', () => { pointer = null; });
 

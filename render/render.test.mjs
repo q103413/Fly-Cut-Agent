@@ -116,3 +116,17 @@ test('post light animates and loops on a still without changing the shot length'
   };
   assert(delta(18) > 2 && delta(18) > delta(48), 'the light sheet should repeat after frame 48');
 });
+
+test('A generated voice plays once, generated music loops, and both can overlay the same clip', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'flycut-mix-'));
+  t.after(() => rm(dir, { recursive:true, force:true }));
+  const tone = join(dir,'test.wav'), file = join(dir,'mix.mp4');
+  execFileSync(ff, ['-v','error','-f','lavfi','-i','sine=frequency=600:duration=0.4',tone], { windowsHide:true });
+  const plan = { width:320, height:180, fps:25, voicePath:tone, voiceVolume:80,
+    clips:[{ path:asset('1.jpg'), type:'image', duration:1.2, start:0, effect:'cut' }] };
+  await render(plan,file);
+  assert.ok(rms(file,.05,.25)>200);
+  assert.ok(rms(file,.6,.35)<5);
+  await render({ ...plan, musicPath:tone, musicEnabled:true, musicVolume:40 },file);
+  assert.ok(rms(file,.65,.25)>100);
+});

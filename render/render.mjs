@@ -321,20 +321,33 @@ export async function render(plan, outputPath, onProgress = () => {}, signal) {
       'segments.ffconcat',
     ];
     // Mix once on the complete timeline. A cut never restarts the music.
-    if (musicEnabled) {
-      const song = join(import.meta.dirname, '..', 'public', 'bgm-' + musicTrack + '.mp3');
+    const extra = musicEnabled || !!plan.voicePath;
+    if (extra) {
       const length = Math.round(totalFrames * rate / fps);
       const fade = Math.max(1, Math.min(Math.round(length / 4), rate * .6));
-      const score = '[1:a:0]aresample=' + rate + ',atrim=end_sample=' + length +
-        ',asetpts=N/SR/TB,volume=' + musicVolume / 100 +
-        ',afade=t=in:ns=' + Math.min(960, fade) + ',afade=t=out:ss=' + (length - fade) + ':ns=' + fade;
-      const mix = audio
-        ? '[music];[0:a:0][music]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.96:level=0:latency=1'
-        : '';
-      mux.push('-stream_loop', '-1', '-i', song, '-filter_complex', score + mix + '[mix]');
+      const inputs = audio ? ['[0:a:0]'] : [], graph = [];
+      const allowed = ['-protocol_whitelist', 'file', '-format_whitelist', 'mp3,wav,ogg,flac,aac,mov,mp4,m4a,3gp,3g2,mj2'];
+      let index = 0;
+      if (musicEnabled) {
+        const song = plan.musicPath || join(import.meta.dirname, '..', 'public', 'bgm-' + musicTrack + '.mp3');
+        mux.push('-stream_loop', '-1', ...allowed, '-i', song);
+        graph.push('[' + (++index) + ':a:0]aresample=' + rate + ',atrim=end_sample=' + length +
+          ',asetpts=N/SR/TB,volume=' + musicVolume / 100 +
+          ',afade=t=in:ns=' + Math.min(960, fade) + ',afade=t=out:ss=' + (length - fade) + ':ns=' + fade + '[score]');
+        inputs.push('[score]');
+      }
+      if (plan.voicePath) {
+        mux.push(...allowed, '-i', plan.voicePath);
+        graph.push('[' + (++index) + ':a:0]aresample=' + rate + ',apad=whole_len=' + length +
+          ',atrim=end_sample=' + length + ',asetpts=N/SR/TB,volume=' + (plan.voiceVolume ?? 85) / 100 + '[voice]');
+        inputs.push('[voice]');
+      }
+      graph.push(inputs.join('') + (inputs.length === 1 ? 'anull' :
+        'amix=inputs=' + inputs.length + ':duration=first:normalize=0,alimiter=limit=0.96:level=0:latency=1') + '[mix]');
+      mux.push('-filter_complex', graph.join(';'));
     }
     mux.push('-map', '0:v:0', '-c:v', 'copy');
-    if (musicEnabled || audio) mux.push('-map', musicEnabled ? '[mix]' : '0:a:0', '-c:a', 'aac', '-b:a', '192k');
+    if (extra || audio) mux.push('-map', extra ? '[mix]' : '0:a:0', '-c:a', 'aac', '-b:a', '192k');
     mux.push('-movflags', '+faststart', 'final.mp4');
     await run(ffmpeg, mux, dir, (t) => progress(0.96 + 0.035 * Math.min(1, (t * fps) / totalFrames)), signal);
     await rename(join(dir, 'final.mp4'), output);

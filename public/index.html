@@ -7,46 +7,35 @@
     <title>飞剪 FlyCut · 智能剪辑工作台</title>
     <link rel="icon" href="flycut.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="studio.css" />
   </head>
   <body data-hosted="false">
-    <header>
-      <div class="topbar">
-        <b class="logo" aria-label="FlyCut">
-          <img class="brand-wing" width="46" height="43" src="flycut.svg" alt="FlyCut" />
-          <svg xmlns="http://www.w3.org/2000/svg" class="wordmark" viewBox="0 0 144 40" fill="#f7f7ff" aria-hidden="true">
-            <g transform="translate(7 1) skewX(-12)">
-              <path d="M1 3H24V9H8.5V14.3H21V20.5H8.5V31H1Z M26 3H33V31H26Z"/>
-              <path d="M35 10H42.6L49 23.8 54 10H61L51.8 32Q49.3 38 43 38H36V32.6H41.4Q43.8 32.6 44.6 30.6Z"/>
-              <path d="M86 5.5 83.6 11C81 9.4 78.8 8.8 75.7 8.8 70.7 8.8 67.8 11.8 67.8 17 67.8 22.4 70.9 25.1 75.9 25.1 79 25.1 81.7 24.4 84.2 22.8L86.2 28.6C83.8 30.4 79.7 31.6 75 31.6 65.6 31.6 60.2 26.5 60.2 17.2 60.2 8.4 65.5 2.5 75.6 2.5 79.9 2.5 83.7 3.7 86 5.5Z"/>
-              <path d="M88.5 10H95.5V21.4Q95.5 25.9 99.4 25.9 104.3 25.9 104.3 20.5V10H111.3V31H104.6V28.5Q102 31.5 96.8 31.5 88.5 31.5 88.5 22Z M118.4 4.5H125.4V10H132.9V15.6H125.4V22.7Q125.4 25.6 128.1 25.6H132.5V31H125.8Q118.4 31 118.4 23.8V15.6H114V10H118.4Z"/>
-            </g>
-          </svg>
-        </b>
-        <nav aria-label="主导航">
-          <button class="on" onclick="modal.close();scrollTo(0,0)"><i data-i="workspace"></i>剪辑工作台</button>
-          <button onclick="works()"><i data-i="folder"></i>我的作品</button>
-        </nav>
-        <button id="homeMotion" class="right" type="button" aria-label="首页动效" aria-pressed="false" title="首页动效" hidden>
-          <span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>动效</span>
-        </button>
-        <button class="help" aria-label="帮助" onclick="help()"><i data-i="help"></i><span>帮助</span></button>
-        <span class="avatar">本地运行</span>
-      </div>
-    </header>
     <main>
       <div class="hero">
+        <div class="hero-tools">
+          <button type="button" onclick="works()"><i data-i="folder"></i>我的作品</button>
+          <button id="homeMotion" type="button" aria-label="首页动效" aria-pressed="false" title="首页动效" hidden>
+            <span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          </button>
+          <button type="button" title="剪辑指南" aria-label="帮助" onclick="help()"><i data-i="help"></i></button>
+        </div>
         <div class="cinema" aria-hidden="true">
           <div class="hero-film">
-            <img src="cinema.jpg" alt="" width="2172" height="724" fetchpriority="high" />
+            <img src="studio.jpg" alt="" width="2172" height="724" fetchpriority="high" />
             <canvas id="lightTrails"></canvas>
           </div>
         </div>
         <div class="hero-copy">
-          <h1><em>AI</em> 智能剪辑<svg width="46" height="39" viewBox="0 0 46 39" aria-hidden="true" fill="currentColor">
-            <path d="M15 6C17 19 19 21 30 22 19 23 17 25 15 38 13 25 11 23 0 22 11 21 13 19 15 6Z"/>
-            <path fill="#79f5ff" d="M34 0C35 7 36 8 42 9 36 10 35 11 34 18 33 11 32 10 26 9 32 8 33 7 34 0Z"/>
-          </svg></h1>
-          <p class="sub">上传素材，选择风格，一键生成可编辑的短片</p>
+          <div class="hero-sign"><img class="brand-wing" width="16" height="15" src="flycut.svg" alt=""> FlyCut AI</div>
+          <h1>智能剪辑</h1>
+          <p class="sub">上传视频和图片，选一个喜欢的风格。AI 帮你挑镜头、排节奏，剪出一条可以继续精修的短片。</p>
+          <div class="hero-actions">
+            <button class="primary" type="button" id="heroImport"><i data-i="upload"></i>导入素材</button>
+            <button type="button" id="studioDemo"><i data-i="play"></i><span>试剪示例</span></button>
+          </div>
+          <ol class="steps" aria-label="剪辑流程">
+            <li>添加素材</li><li>选择风格</li><li>精修镜头</li><li>合成导出</li>
+          </ol>
         </div>
       </div>
       <div id="talkHome"></div>
@@ -56,11 +45,11 @@
         <button id="stopUpload" type="button">取消导入</button>
       </div>
       <div class="cols">
-        <section>
+        <section id="sources">
           <h2><i data-i="film"></i>素材库 <button id="makeMedia" type="button" hidden><i data-i="spark"></i>AI 生成</button><small class="right" id="count"></small></h2>
           <div id="library"></div>
         </section>
-        <section>
+        <section id="looks">
           <h2><i data-i="layers"></i>剪辑风格<small id="styleCount" class="right"></small></h2>
           <div class="tabs">
             <button onclick="mode(0)"><i data-i="grid"></i> 预设场景</button
@@ -75,7 +64,8 @@
           </div>
         </section>
       </div>
-      <footer>
+      <footer id="output">
+        <h2><i data-i="sliders"></i>合成设置</h2>
         <div id="homeSound" class="sound-desk" role="group" aria-label="剪辑声音"></div>
         <div class="model-box">
           <div class="model-row">
@@ -144,6 +134,25 @@
       <p class="transport" hidden><i data-i="info"></i>HTTP 明文传输，请勿上传敏感素材或输入私密密钥</p>
       <div class="resume"><button hidden id="resume" onclick="edit()">继续编辑上一份方案</button></div>
       <div id="notice" role="status"></div>
+      <div class="projects">
+        <h2>我的作品<span class="avatar">本地运行</span><button type="button" class="right" onclick="works()">查看全部<i data-i="next"></i></button></h2>
+        <div class="work-grid" id="recentProjects"></div>
+      </div>
+      <template id="emptyProjects">
+        <div class="project-empty">
+          <svg width="88" height="72" viewBox="0 0 100 85" fill="none" aria-hidden="true">
+            <g transform="rotate(7 48 43)" stroke="#ff9e48" stroke-width="1.6" stroke-linejoin="round">
+              <rect x="15" y="33" width="68" height="45" rx="6" fill="#26202a"/>
+              <path d="M15 45H83V33H15ZM15 31 11 19 76 1 80 13Z" fill="#433031"/>
+              <path d="M23 35 31 43M41 35 49 43M59 35 67 43M24 18 34 24M42 13 52 19M60 8 70 14" stroke="#ffd69b" stroke-width="6"/>
+              <path d="M45 54 56 60 45 67Z" fill="#ff9e48"/>
+              <path d="M88 21v10m-5-5h10M9 6v8m-4-4h8" stroke-linecap="round" stroke="#ffd28a"/>
+            </g>
+          </svg>
+          <p>合成的影片会出现在这里</p>
+          <button type="button" class="primary">开始剪辑</button>
+        </div>
+      </template>
     </main>
     <input hidden type="file" multiple accept="video/*,image/*" id="files" /><input
       hidden
@@ -158,11 +167,14 @@
     <script src="arcade.js"></script>
     <script src="flight-effects.js"></script>
     <script src="composition.js"></script>
+    <script src="planning.js"></script>
     <script src="sound.js"></script>
     <script src="app.js"></script>
     <script src="models.js"></script>
     <script src="generation.js"></script>
+    <script src="audio.js"></script>
     <script src="dialogue.js"></script>
+    <script src="studio.js"></script>
     <script src="home.js"></script>
   </body>
 </html>

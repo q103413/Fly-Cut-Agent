@@ -19,7 +19,7 @@ const combo = [
 function soundChange(text) {
   const s = text.replace(/^(?:全片|全部|把)/, '');
   if (/^(?:静音吧?|关掉声音|去掉声音|声音关掉|关闭声音)$/.test(s))
-    return { muted: true, musicEnabled: false };
+    return { muted: true, musicEnabled: false, voiceId: null };
   if (/^(?:关闭|关掉|去掉|不要|取消)原声$/.test(s)) return { muted: true };
   if (/^(?:取消静音吧?|(?:开启|打开|恢复|保留)(?:原声|声音))$/.test(s)) return { muted: false };
   if (/^(?:关闭|关掉|去掉|不要|取消)(?:背景音乐|配乐|音乐)$/.test(s)) return { musicEnabled: false };
@@ -30,7 +30,7 @@ function soundChange(text) {
   const name = s.match(/^(?:背景音乐|配乐|音乐)(?:换成|改成|选择|用)(.+)$/)?.[1];
   if (name) {
     const track = Object.entries(globalThis.FlyCutCatalog.music).find(([, title]) => title.split(' · ')[0] === name);
-    if (track) return { musicEnabled: true, musicTrack: track[0] };
+    if (track) return { musicEnabled: true, musicTrack: track[0], musicId: null };
   }
 }
 
