@@ -8,6 +8,8 @@ FlyCut 直接使用了 [Agentcut Style Spy 源文件](https://github.com/deifos/
 
 共用规划器 `core/planner.mjs` 对参考片选取最多 36 个有效镜头，对每个素材抽取最多 10 个候选区间。亮度、运动与 MobileNet 特征用于匹配候选。参考片本身不自动加入成片。若需要精确复现取景和运镜，请在时间线核对并调整。
 
+「跟随参考」把检测到的切换类型映射为转场效果。实际时长由排片结果决定。排查节奏偏移时，分别对比参考片的切点、方案中逐镜累加的时长，以及导出后重新检测到的切点。参见[三组可复现的参考剪辑样例](../docs/reference-editing-validation.md)。
+
 ## Node.js 命令行
 
 在项目根目录运行以下命令。需要 Node.js 和可执行的 FFmpeg，支持使用环境变量 `FFMPEG_PATH` 指定安装位置。
@@ -17,7 +19,7 @@ node style/analyze.mjs /path/to/reference.mp4
 node --test style/analyze.test.mjs
 ```
 
-FFmpeg 按时间戳以每秒 25 帧读取本地视频，每帧转为 64 × 64 灰度图。参考视频最长 10 分钟。Agentcut 根据画面亮度变化、空间分布和相邻帧距离分离镜头与短暂闪光。FlyCut 将帧号转换为秒并计算各镜头的相对运动强度与亮度。结果 JSON 包含以下字段。
+FFmpeg 按时间戳以每秒 25 帧读取本地视频，每帧转为 64 × 64 灰度图。独立命令行默认分析最长 10 分钟的文件。剪辑工作台调用 `analyze` 时会为参考片设置 `reference: true`，只取前 60 秒。Agentcut 根据画面亮度变化、空间分布和相邻帧距离分离镜头与短暂闪光。FlyCut 将帧号转换为秒并计算各镜头的相对运动强度与亮度。结果 JSON 包含以下字段。
 
 | 字段 | 含义 |
 | --- | --- |
