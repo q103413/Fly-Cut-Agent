@@ -10,7 +10,8 @@ import {
   canEncodeAudio,
   canEncodeVideo,
 } from 'mediabunny';
-import { asset, makeCanvas, cover, videoSink, breathe } from './media.mjs';
+import { postOf, postStrength, sheet, soundSettings } from '../core/catalog.mjs';
+import { asset, makeCanvas, cover, videoSink, breathe, postBitmap, decodeMusic } from './media.mjs';
 import { toOpenReel } from '../reel/bridge.mjs';
 import { motion } from '../core/motion.mjs';
 import { effects, sizes } from '../core/planner.mjs';
@@ -41,7 +42,7 @@ function validate(plan) {
     )
       throw Error('镜头时间超出素材范围，请检查入点和时长');
     frames += count;
-    return { ...m, start, duration: count / fps, count, effect: c.effect, intro: motion(c.effect, count, fps, plan.intensity) };
+    return { ...m, start, duration: count / fps, count, post: postOf(c.post), effect: c.effect, intro: motion(c.effect, count, fps, plan.intensity) };
   });
   if (frames > fps * 60) throw Error('总时长不能超过 60 秒');
   return {
@@ -49,7 +50,7 @@ function validate(plan) {
     width: plan.width,
     height: plan.height,
     fps,
-    muted: !!plan.muted,
+    ...soundSettings(plan),
     intensity: plan.intensity,
     clips,
     frames,
@@ -84,7 +85,7 @@ export async function pickFormat(width, height, audio) {
   }
   throw Error(
     audio
-      ? '当前设备无法同时编码音视频，若不需要原声可勾选「静音」后重试'
+      ? '当前设备无法同时编码音视频，可换浏览器或关闭原声和配乐后重试'
       : '当前设备无法编码该视频，请更换支持 WebCodecs 的桌面浏览器',
   );
 }
@@ -145,7 +146,7 @@ function paint(ctx, bg, frame, c, index, i) {
 async function shotAudio(v, c, signal) {
   const length = c.count * (sampleRate / fps);
   const output = new AudioBuffer({ numberOfChannels: 2, sampleRate, length });
-  if (!v.audio) return output;
+  if (!v?.audio) return output;
   if (!(await v.audio.canDecode())) throw Error('浏览器无法解码这条原声，可勾选「静音」后重试');
   const start = v.zero + c.start;
   const sink = new AudioBufferSink(v.audio);
@@ -165,12 +166,31 @@ async function shotAudio(v, c, signal) {
   }
   return output;
 }
+// Use absolute sample offsets, so music runs through cuts, silent clips and stills.
+function mixScore(buffer, music, tick, plan) {
+  const offset = tick * (sampleRate / fps);
+  const end = plan.frames * (sampleRate / fps);
+  const fade = Math.min(end / 4, sampleRate * .6);
+  const gain = plan.musicVolume / 100;
+  for (let ch = 0; ch < 2; ch++) {
+    const src = music.getChannelData(Math.min(ch, music.numberOfChannels - 1));
+    const dst = buffer.getChannelData(ch);
+    for (let i = 0; i < dst.length; i++) {
+      const pos = offset + i;
+      const ramp = Math.min(1, pos / Math.min(960, fade), (end - pos) / fade);
+      const mixed = dst[i] + src[pos % src.length] * gain * ramp;
+      dst[i] = Math.min(.98, Math.max(-.98, mixed));
+    }
+  }
+}
 export async function render(draft, progress, signal) {
   const plan = validate(draft);
   const { clips, width, height, frames } = plan;
-  const withAudio = !plan.muted && clips.some((c) => c.hasAudio);
+  const music = plan.musicEnabled ? await decodeMusic(plan.musicTrack, sampleRate) : null;
+  const withAudio = !!music || (!plan.muted && clips.some((c) => c.hasAudio));
   const format = await pickFormat(width, height, withAudio);
   const ext = format.ext;
+  let matte, matteKey;
   const ctx = makeCanvas(width, height),
     background = makeCanvas(width, height);
   const target = new BufferTarget();
@@ -187,12 +207,30 @@ export async function render(draft, progress, signal) {
     let tick = 0;
     for (const [index, c] of clips.entries()) {
       signal.throwIfAborted();
+      if (c.post !== matteKey) {
+        matte?.close();
+        matte = c.post === 'none' ? null : await postBitmap(c.post);
+        matteKey = c.post;
+      }
       const v = asset(c.id);
-      if (audio) await audio.add(await shotAudio(v, c, signal));
+      if (audio) {
+        const pcm = await shotAudio(plan.muted ? null : v, c, signal);
+        if (music) mixScore(pcm, music, tick, plan);
+        await audio.add(pcm);
+      }
       let i = 0;
       for await (const pic of images(v, c, width, height)) {
         signal.throwIfAborted();
         paint(ctx, background, pic, c, index, i);
+        if (i === c.count - 1) background.drawImage(ctx.canvas, 0, 0);
+        if (matte) {
+          const { width: w, height: h, columns, rows } = sheet;
+          ctx.save();
+          ctx.globalCompositeOperation = 'screen';
+          ctx.globalAlpha = postStrength(plan.intensity);
+          ctx.drawImage(matte, (i % columns) * w, Math.floor(i / columns) % rows * h, w, h, 0, 0, width, height);
+          ctx.restore();
+        }
         await video.add(tick / fps, 1 / fps);
         i++;
         tick++;
@@ -206,7 +244,6 @@ export async function render(draft, progress, signal) {
         }
       }
       if (i !== c.count) throw Error('素材帧不完整，请缩短该镜头');
-      background.drawImage(ctx.canvas, 0, 0);
     }
     signal.throwIfAborted();
     await output.finalize();
@@ -221,6 +258,7 @@ export async function render(draft, progress, signal) {
     if (output.state === 'started') await output.cancel().catch(() => {});
     throw e;
   } finally {
+    matte?.close();
     ctx.canvas.width = 1;
     background.canvas.width = 1;
   }

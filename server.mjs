@@ -1,12 +1,13 @@
 import { createServer } from 'node:http';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { open, readFile, writeFile, mkdir, rm, stat, statfs, readdir } from 'node:fs/promises';
+import { open, readFile, writeFile, mkdir, rm, stat, lstat, statfs, readdir } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { join, extname, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { inspect, plan, effects, sizes, frame } from './director.mjs';
+import { covers, hits, postOf, soundSettings } from './core/catalog.mjs';
 import { intensityOf } from './core/motion.mjs';
 import { createUsage } from './core/usage.mjs';
 import { createModels } from './model.mjs';
@@ -97,7 +98,6 @@ async function checkStorage() {
   const { bavail, bsize } = await statfs(data);
   ok(bavail * bsize >= reserved + 2 * 1024 ** 3, '服务器磁盘空间不足，请先下载并清理不再使用的作品或素材');
 }
-const files = await readdir(app);
 const content = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css',
@@ -105,6 +105,7 @@ const content = {
   '.jpg': 'image/jpeg',
   '.webm': 'video/webm',
   '.mp4': 'video/mp4',
+  '.mp3': 'audio/mpeg',
   '.json': 'application/json',
   '.svg': 'image/svg+xml',
 };
@@ -112,9 +113,10 @@ function ok(cond, message = '无效请求') {
   if (!cond) throw Error(message);
 }
 async function getMedia(id) {
-  if (typeof id === 'string' && /^(p[0-8]|r[0-2])$/.test(id)) {
-    const image = id[0] === 'p',
-      file = image ? id[1] + '.jpg' : id + '.webm';
+  if (typeof id === 'string' && /^[pr](?:0|[1-9]\d?)$/.test(id)) {
+    const image = id[0] === 'p', index = Number(id.slice(1));
+    ok(image ? covers[index] : hits[index], '示例素材不存在');
+    const file = image ? index + '.jpg' : id + '.webm';
     const path = join(app, file),
       size = (await stat(path)).size;
     return {
@@ -124,8 +126,8 @@ async function getMedia(id) {
       path,
       type: image ? 'image' : 'video',
       sourceWidth: image ? 500 : 480,
-      sourceHeight: image ? 329 : 320,
-      sourceDuration: image ? 60 : [8, 5, 5.6][id[1]],
+      sourceHeight: image ? (index < 9 ? 329 : 330) : 320,
+      sourceDuration: image ? 60 : hits[index].seconds,
       hasAudio: false,
     };
   }
@@ -178,7 +180,7 @@ async function hydrate(body) {
   ok(Array.isArray(clips) && clips.length > 0 && clips.length <= 60, '请保留 1 到 60 个镜头');
   let total = 0;
   const list = [];
-  for (const { id, start, duration, effect } of clips) {
+  for (const { id, start, duration, effect, post } of clips) {
     const m = await getMedia(id);
     ok(
       [start, duration].every(Number.isFinite) && start >= 0 && duration >= 0.12 && effects.includes(effect),
@@ -188,7 +190,7 @@ async function hydrate(body) {
       d = Math.round(duration * 25) / 25;
     ok(a + d <= m.sourceDuration + 0.0001, '镜头超出素材范围，请缩短时长或提前入点');
     total += d;
-    list.push({ ...m, start: a, duration: d, effect });
+    list.push({ ...m, start: a, duration: d, effect, post: postOf(post) });
   }
   ok(total <= 60.001, '总时长请控制在 60 秒内');
   return {
@@ -196,7 +198,7 @@ async function hydrate(body) {
     height,
     fps: 25,
     name: String(body.title || 'FlyCut 剪辑').slice(0, 60),
-    muted: !!body.muted,
+    ...soundSettings(body),
     intensity: intensityOf(body.intensity),
     clips: list,
   };
@@ -206,11 +208,11 @@ async function compose(body, key, progress, signal) {
   const plan = await hydrate(body);
   const edit = toOpenReel(plan);
   const dest = join(works, key);
-  const { width, height, fps, muted } = plan;
+  const { width, height, fps } = plan;
   const src = new Map();
-  const clips = plan.clips.map(({ path, start, duration, effect, ...m }) => {
+  const clips = plan.clips.map(({ path, start, duration, effect, post, ...m }) => {
     src.set(m.id, m);
-    return { id: m.id, start, duration, effect };
+    return { id: m.id, start, duration, effect, post };
   });
   const result = {
     key,
@@ -218,7 +220,7 @@ async function compose(body, key, progress, signal) {
     width,
     height,
     fps,
-    muted,
+    ...soundSettings(plan),
     intensity: plan.intensity,
     clips,
     media: [...src.values()],
@@ -286,8 +288,8 @@ async function input(req, limit = 256000) {
   }
   return JSON.parse(body);
 }
-async function send(path, req, res, name) {
-  const total = (await stat(path)).size;
+async function send(path, req, res, name, info) {
+  const total = (info ?? await stat(path)).size;
   if (!res.hasHeader('Content-Type'))
     res.setHeader('Content-Type', content[extname(path)] || 'application/octet-stream');
   if (name) res.setHeader('Content-Disposition', 'attachment; filename="' + name + '"');
@@ -420,7 +422,7 @@ const server = createServer(async (req, res) => {
         try {
           thumbs.clear();
           for (const f of await readdir(media))
-            if (/^(?:[a-f0-9]{32}|p\d|r\d)(?:-ref[23]?|-src2?)?\.(src|jpg|json|features|ref)$/.test(f))
+            if (/^(?:[a-f0-9]{32}|p\d{1,2}|r\d)(?:-ref[234]?|-src2?)?\.(src|jpg|json|features|ref)$/.test(f))
               await rm(join(media, f), { force: true });
           return reply({ ok: true });
         } finally {
@@ -482,7 +484,14 @@ const server = createServer(async (req, res) => {
           q.has('download') ? 'FlyCut-' + p.slice(5, 12) + extname(p) : '',
         );
       const filename = p === '/' ? 'index.html' : p.slice(1);
-      if (files.includes(filename)) return await send(join(app, filename), req, res);
+      // Resolve current public assets on demand, including files added since startup.
+      if (/^[a-zA-Z0-9_-]+\.(?:html|css|js|jpg|webm|svg|mp4|mp3)$/.test(filename)) {
+        const path = join(app, filename);
+        const info = await lstat(path).catch((error) => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        if (info?.isFile()) return await send(path, req, res, '', info);
+      }
     }
     reply({ error: '未找到资源' }, 404);
   } catch (e) {

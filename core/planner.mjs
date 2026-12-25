@@ -4,31 +4,30 @@ export { effects };
 const rate = 25,
   snap = (t) => Math.round(t * rate) / rate;
 export const sizes = { '16:9': [1280, 720], '1:1': [960, 960], '9:16': [720, 1280], '4:5': [864, 1080] };
-export const themes = [
-  '旅行大片',
-  '极限运动',
-  '日常记录',
-  '美食探店',
-  '城市夜景',
-  '产品广告',
-  '追浪假期',
-  '极速狂飙',
-  '夏日派对',
-];
-const patterns = [
-  [2.4, 1.8, 2, 1.4, 2.8],
-  [1, 0.64, 0.8, 1.32, 0.92],
-  [3, 2.4, 2.8, 2.2],
-  [1.4, 2, 1.24, 1.8],
-  [1.8, 1.28, 2.2, 1.64],
-  [1.52, 1, 1.2, 2.4],
-];
-const motions = [0.3, 0.72, 0.16, 0.35, 0.48, 0.24];
+import { covers, scenes, hits, postOf, recommendMusic, soundSettings } from './catalog.mjs';
+export const themes = covers.map((item) => item.name);
 function sample(all, n) {
   if (all.length <= n) return all;
   return Array.from({ length: n }, (_, i) => all[Math.floor((i * (all.length - 1)) / (n - 1))]);
 }
 export async function describeShots(m, stats, reference, signal, frame, embed) {
+  // Generated samples have exact cut sheets. Keep the measured motion and
+  // visual embeddings but avoid splitting a lens flare or losing a soft cut.
+  const sampleInfo = reference && /^r\d+$/.test(m.id) && hits[Number(m.id.slice(1))];
+  if (sampleInfo?.frames) {
+    let cursor = 0;
+    const shots = sampleInfo.frames.map((length, index) => {
+      const start = cursor / rate;
+      cursor += length;
+      const end = cursor / rate;
+      const center = (start + end) / 2;
+      const measured = stats.shots.find((s) => s.start <= center && s.end > center);
+      const kind = !index ? 'start' : !sampleInfo.transitions.includes(index) ? 'cut' :
+        ['film','petals'].includes(sampleInfo.post) ? 'transition' : 'flash';
+      return { start, end, kind, motion: measured?.motion ?? 0 };
+    });
+    stats = { shots, cuts: shots.map(s => s.start) };
+  }
   const still = m.type === 'image';
   let list = [];
   for (const shot of stats.shots) {
@@ -176,6 +175,9 @@ export function createPlanner({ load, describe, frame }) {
       ![0, 15, 30, 60].includes(limit)
     )
       throw Error('检查素材数量、比例和时长');
+    const style = mode === 2 ? null : (mode ? hits : scenes)[choice];
+    if (mode !== 2 && (!Number.isInteger(choice) || !style)) throw Error('请选择场景或参考样片');
+    const post = postOf(input.post ?? style?.post);
     const intensity = intensityOf(input.intensity);
     let media = await Promise.all([...new Set(ids)].map((id) => getMedia(id)));
     const [width, height] = sizes[ratio];
@@ -187,7 +189,6 @@ export function createPlanner({ load, describe, frame }) {
     await load();
     progress(0.1, mode ? '分析参考视频的切点与运动幅度' : '读取场景的节奏与画面特征');
     if (mode) {
-      if (mode === 1 && ![0, 1, 2].includes(choice)) throw Error('请选择参考样片');
       const m = await getMedia(mode === 1 ? 'r' + choice : ref);
       if (m.type !== 'video') throw Error('参考素材需要是视频');
       media = media.filter((asset) => asset.id !== m.id);
@@ -195,23 +196,22 @@ export function createPlanner({ load, describe, frame }) {
       const { items, cutCount } = await describe(m, cache, true, signal);
       slots = items;
       reference = m;
-      title = mode === 1 ? themes[6 + choice] : m.name.replace(/\.[^.]+$/, '').slice(0, 26) || '自定义参考';
+      title = mode === 1 ? style.name : m.name.replace(/\.[^.]+$/, '').slice(0, 26) || '自定义参考';
       note =
         (m.sourceDuration > 60 ? '参考片前 60 秒识别出 ' : '参考片识别出 ') +
         cutCount +
         ' 个镜头' +
         (items.length < cutCount ? '，按顺序取前 ' + items.length + ' 个有效镜头' : '');
     } else {
-      if (!Number.isInteger(choice) || !patterns[choice]) throw Error('请选择预设');
-      const { items } = await describe(await getMedia('p' + choice), cache, false, signal);
-      const times = patterns[choice];
+      const { items } = await describe(await getMedia('p' + style.cover), cache, false, signal);
+      const times = style.times;
       const n =
         limit && media.length > 1
           ? 36
           : Math.min(18, Math.max(media.length, media.some((m) => m.type === 'video') ? 6 : 1));
       for (let i = 0; i < n; i++)
-        slots.push({ ...items[0], motion: motions[choice], end: times[i % times.length] });
-      title = themes[choice];
+        slots.push({ ...items[0], motion: style.motion, end: times[i % times.length] });
+      title = style.name;
       note = '按场景节奏、画面相似度和清晰度选取';
     }
     const pool = [];
@@ -248,11 +248,13 @@ export function createPlanner({ load, describe, frame }) {
       planning = result.planning;
     }
     signal.throwIfAborted();
+    if (post !== 'none') clips = clips.map((clip) => ({ ...clip, post }));
     return {
       title,
       width,
       height,
       fps: rate,
+      ...soundSettings({ musicTrack: recommendMusic(style), ...input }),
       intensity,
       ...(mode ? { referenceShots: slots.map(({ start, end, kind }) => ({ start, end, kind })) } : {}),
       clips,

@@ -207,7 +207,9 @@ function compositionProgress(plan, previewing = false) {
     face.className = 'flight-face';
     const badge = document.createElement('span');
     badge.textContent = fxLabels[presets.indexOf(clip.effect)] || '镜头合成';
-    face.append(picture(index), badge);
+    face.append(picture(index));
+    face.insertAdjacentHTML('beforeend', lightPass(clip.post));
+    face.append(badge);
     card.append(face);
     sky.append(card);
     if (moving()) arrival(card, index, duration);

@@ -38,7 +38,7 @@
   }
   function choices() {
     const prompts = jobID === 'preview' ? ['下一个动效', '停止预演'] : jobID ? ['当前进度', '取消任务'] : movie() ? ['播放', '继续精修', '下载成片'] :
-      editing() ? ['第二镜短一点', '全部淡入', '撤销', '合成'] :
+      editing() ? ['增加炫酷特效', '第2镜加飞雪', '撤销', '合成'] :
         [assets.length ? '开始剪辑' : '使用示例素材', '选择竖屏', '上传素材', '帮助'];
     tips.replaceChildren();
     for (const prompt of prompts) {
@@ -59,6 +59,11 @@
   }
   toggle.onclick = () => expand(transcript.hidden);
   line('飞剪', '我可以帮你选风格、排镜头和导出。点语音开始连续对话，浏览器可能联网识别语音。');
+  const narrow = matchMedia('(max-width: 560px)');
+  const example = () => narrow.matches ? '试试「用示例素材试剪」' : '试试说「用示例素材剪一条竖屏旅行大片」';
+  narrow.addEventListener('change', () => {
+    if (root.parentElement === $('talkHome')) input.placeholder = example();
+  });
   function mount(view) {
     const home = !view && !jobID;
     if (!home && !['editor', 'movie', 'progress'].includes(view)) {
@@ -70,9 +75,9 @@
     const slot = home ? $('talkHome') : dlg.querySelector('.talk-slot') || dlg;
     slot.append(root);
     input.placeholder = jobID === 'preview' ? '说「下一个动效」或「停止预演」' :
-      view === 'editor' ? '例如「把第二镜移到开头」，再说「短一点」' :
+      view === 'editor' ? '试试「增加炫酷特效」或「第2镜加爆破粒子」' :
       view === 'movie' ? '说「播放」「继续精修」或「下载成片」' :
-      view === 'progress' ? '可以问进度，或说「取消任务」' : '试试说「用示例素材剪一条竖屏旅行大片」';
+      view === 'progress' ? '可以问进度，或说「取消任务」' : example();
     if (view === 'progress') { pending = null; status.hidden = true; expand(false); }
     if (!transcript.hidden) choices();
   }
@@ -103,7 +108,7 @@
   function configure(op, raw) {
     if (op.limit && !['15','30','60'].includes(op.limit))
       return say('初剪可选 15、30 或 60 秒以内。生成方案后还可以说“全片改成' + op.limit + '秒”。');
-    if (op.sample && assets.length && !assets.every((x) => /^[pr]\d$/.test(x.id)))
+    if (op.sample && assets.length && !assets.every((x) => /^[pr]\d{1,2}$/.test(x.id)))
       return ask('示例将替换素材库中的选择，已保存的文件仍会保留。', () => {
         demo(); configure({ ...op, sample: false }, raw);
       });
@@ -111,19 +116,24 @@
     if (op.sample) demo();
     if (op.reference) mode(2);
     else if (op.scene >= 0) {
-      const n = op.scene >= 6 ? 1 : 0;
-      indices[n] = op.scene - n * 6;
+      const n = hits.some(item => item.cover === op.scene) ? 1 : 0;
+      indices[n] = (n ? hits : scenes).findIndex(item => item.cover === op.scene);
       mode(n);
     }
     if (op.ratio) $('ratio').value = op.ratio;
     if (op.limit) $('lengths').value = op.limit;
-    if (op.fx === 'match' && !tab) return say('请先选热门参考或上传参考片。');
+    if (op.fx === 'match' && !tab) return say('请先选热门爆款或上传参考片。');
     if (op.fx) {
       $('fx').value = op.fx;
       $('fx').onchange();
     }
-    const style = tab === 2 ? '上传参考' : labels[indices[tab] + tab * 6];
-    const note = style + ' · ' + $('ratio').value + ' · ' + assets.length + ' 个素材';
+    if (op.post) {
+      $('post').value = op.post;
+      refreshPost();
+    }
+    const style = activeStyle()?.name || '上传参考';
+    const note = style + ' · ' + $('ratio').value + ' · ' + assets.length + ' 个素材' +
+      (op.post ? ' · ' + $('post').selectedOptions[0].text : '');
     if (tab === 2 && !ref) return selectFiles(true);
     if (!op.start) return say(note + '。可以继续设置或说“开始剪辑”。');
     if (!assets.length) return ask('还没有素材。要用示例素材开始剪辑吗？', () => {
@@ -171,10 +181,23 @@
       next = structuredClone(draft);
       Object.assign(next.clips[op.target - 1], { id: other.id, start: 0, reason: '对话换镜' });
     } else next = changePlan(draft, op.text);
+    const sameShots = op.type === 'edit' && next.clips.length === draft.clips.length &&
+      next.clips.every((c, i) => c.id === draft.clips[i].id);
+    const postChanged = sameShots && next.clips.some((c,i) => c.post !== draft.clips[i].post);
+    const fxEdit = postChanged || (sameShots && next.clips.some((c,i) => c.effect !== draft.clips[i].effect));
     alter(() => { draft = next; });
     focus = op.target || 0;
     const clip = draft.clips[focus - 1];
     if (clip) $('shot' + (focus - 1)).scrollIntoView({ block: 'nearest' });
+    if (op.type === 'edit' && soundChange(op.text))
+      return say('已调整声音。' + soundDesk.summary(draft) + '。可说“撤销”。');
+    if (fxEdit) {
+      const list = clip ? [clip] : draft.clips;
+      const names = postChanged ? [...new Set(list.map(c => posts[c.post || 'none']))] : [];
+      const transitions = [...new Set(list.map(c => fxLabels[presets.indexOf(c.effect)]))];
+      return say((clip ? '第 ' + focus + ' 镜' : '全片') + '已更新 · ' + (names.length ? names : transitions).join('、') +
+        '。' + summary() + '。可说“撤销”。');
+    }
     say((clip ? '第 ' + focus + ' 镜已更新，时长 ' + clip.duration + ' 秒。' : '方案已更新。') + summary() + '。可说“撤销”。');
   }
   function modelSuggestion(raw) {
@@ -267,6 +290,20 @@
         ? $('tasktext').textContent + ' · ' + $('percent').textContent
         : draft ? summary() + '。' : '已导入 ' + assets.length + ' 个素材。');
       if (loading) return say('正在导入，请稍候再说。');
+      if (op.type === 'sound' && !dlg.open) {
+        soundDesk.choose(op.sound);
+        return say('声音设置已更新。' + $('homeSound').querySelector('small').textContent);
+      }
+      if (movie() && /^(?:静音|关闭声音|打开声音|恢复声音|取消静音)$/.test(spokenText(raw))) {
+        const video = dlg.querySelector('video');
+        video.muted = /^(?:静音|关闭声音)$/.test(spokenText(raw));
+        if (video.muted) return say('播放器已静音。');
+        if (dlg.querySelector('.audio-result').textContent.includes('成片无音轨'))
+          return say('这条成片无音轨，可说“开启背景音乐”并重新合成。');
+        if (!video.volume) video.volume = 1;
+        await video.play();
+        return say('已开启播放声音。');
+      }
       if (op.type === 'no') return say('好的，没有继续操作。');
       if (op.type === 'yes') {
         if (!before?.action || Date.now() > before.expires) return say('没有待确认的操作，请重新告诉我你的要求。');
@@ -312,8 +349,8 @@
       if (op.type === 'project') {
         if (!draft) return say('请先生成方案。');
         if (movie()) dlg.querySelector('a[download]').click();
-        else await saveEdit();
-        return say('已请求下载工程，请保留原始素材。');
+        else if (!await saveEdit()) return say('工程导出失败，请查看方案提示。');
+        return say('已请求下载 OpenReel 时间线 JSON，请一并保留原始素材。要播放视频请下载成片。');
       }
       if (op.type === 'video') {
         const video = movie() ? dlg.querySelector('video') : !dlg.open && $('styles').querySelector('video');
@@ -330,7 +367,7 @@
         $('modelPrompt').value = raw;
         return say('已记下剪辑要求。说“开始剪辑”后会先确认发送内容。');
       }
-      say(editing() ? '可以说“第二镜短一点”“换掉第三镜”“撤销”或“合成”。' :
+      say(editing() ? '可以说“增加炫酷特效”“第2镜加飞雪”“第三镜短一点”“撤销”或“合成”。' :
         '可以说“用示例素材剪一条竖屏旅行大片”，也可以先上传素材，再说“按追浪假期试剪”。');
     } catch (error) {
       if (op.type === 'edit' && error.message.startsWith('未识别') && currentProfile()) return modelSuggestion(raw);
@@ -418,7 +455,7 @@
     }
   });
   window.FlyCutTalk = {
-    mount, notice: say,
+    mount, send, notice: say,
     newDraft() {
       focus = 0;
       pending = null;

@@ -11,6 +11,7 @@ const formats =
   'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,flv,mpeg,mpegts,asf,ogg,mxf,h264,hevc,image2,jpeg_pipe,png_pipe,webp_pipe,bmp_pipe';
 const safe = ['-protocol_whitelist', 'file', '-format_whitelist', formats];
 const root = import.meta.dirname;
+import { hits } from './core/catalog.mjs';
 import { createPlanner, describeShots } from './core/planner.mjs';
 export { sizes, effects, themes } from './core/planner.mjs';
 export async function frame(m, time, thumb = false, signal) {
@@ -78,8 +79,10 @@ export async function inspect(path, id, name, size, thumb) {
   return m;
 }
 async function describe(m, cache, reference = false, signal) {
-  const file = m.id + (reference ? '-ref3' : '-src2') + '.features';
-  if (reference && /^r[0-2]$/.test(m.id)) {
+  const builtIn = reference && /^r\d+$/.test(m.id);
+  const cutSheet = builtIn && hits[Number(m.id.slice(1))]?.frames;
+  const file = m.id + (cutSheet ? '-ref4' : reference ? '-ref3' : '-src2') + '.features';
+  if (builtIn) {
     try {
       return JSON.parse(await readFile(join(root, 'models', file), 'utf8'));
     } catch (e) {
@@ -102,7 +105,7 @@ async function describe(m, cache, reference = false, signal) {
 export async function precomputeReferences() {
   const cache = join(root, 'models');
   await net.load(cache);
-  for (const [i, sourceDuration] of [8, 5, 5.6].entries()) {
+  for (const [i, { seconds: sourceDuration }] of hits.entries()) {
     const id = 'r' + i;
     const m = { id, type: 'video', sourceDuration, path: join(root, 'public', id + '.webm') };
     await describe(m, cache, true);

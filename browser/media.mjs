@@ -1,6 +1,7 @@
 import { Input, BlobSource, MP4, QTFF, WEBM, MATROSKA, CanvasSink } from 'mediabunny';
 import { signatureCollector, THUMB } from '../style/measure.mjs';
 import { summarize } from '../style/summarize.mjs';
+import { hits } from '../core/catalog.mjs';
 import { createPlanner, describeShots } from '../core/planner.mjs';
 import * as tf from '@tensorflow/tfjs';
 
@@ -15,12 +16,23 @@ const uuid = () => crypto.randomUUID().replaceAll('-', '');
 for (const [filename, encoded] of Object.entries(resource.examples)) {
   const image = filename.endsWith('.jpg');
   const blob = new File([bytes(encoded)], filename, { type: image ? 'image/jpeg' : 'video/webm' });
-  const id = image ? 'p' + filename[0] : filename.slice(0, 2);
+  const id = (image && !filename.startsWith('fx-') ? 'p' : '') + filename.split('.')[0];
   builtin.set(id, blob);
   urls.set(id, URL.createObjectURL(blob));
 }
 delete resource.examples;
-export const poster = (id) => (/^r[0-2]$/.test(id) ? urls.get('p' + (6 + Number(id[1]))) : urls.get(id));
+for (const [key, encoded] of Object.entries(resource.music)) {
+  const track = new Blob([bytes(encoded)], { type: 'audio/mpeg' });
+  builtin.set('bgm-' + key, track);
+  urls.set('bgm-' + key, URL.createObjectURL(track));
+}
+delete resource.music;
+export async function decodeMusic(key, sampleRate) {
+  const data = await builtin.get('bgm-' + key).arrayBuffer();
+  return new OfflineAudioContext(2, 1, sampleRate).decodeAudioData(data);
+}
+export const poster = (id) => (/^r\d+$/.test(id) ? urls.get('p' + hits[Number(id.slice(1))].cover) : urls.get(id));
+export const postBitmap = (key) => createImageBitmap(builtin.get('fx-' + key));
 export const sampleURL = (id) => urls.get(id);
 export const referenceURL = (id) => URL.createObjectURL(library.get(id).blob);
 export const asset = (id) => library.get(id);

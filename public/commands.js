@@ -1,3 +1,39 @@
+// Name a renderable light pass, separately from the entrance transition.
+function namedPost(s) {
+  if (/爆破|爆炸|炸裂粒子/.test(s)) return 'blast';
+  if (/霓虹光轨|赛博光轨|霓虹特效|加(?:点|个)?霓虹/.test(s)) return 'neon';
+  if (/胶片漏光|漏光|胶片特效/.test(s)) return 'film';
+  if (/金色火花|火花|火星飞溅/.test(s)) return 'embers';
+  if (/飞雪|飘雪|雪花|下雪/.test(s)) return 'snow';
+  if (/落樱|樱花|花瓣/.test(s)) return 'petals';
+  return '';
+}
+function wantsCombo(s) {
+  return /(?:炫酷|酷炫|炫彩|动感|震撼|高燃|炸裂|炫一点|炫1点|拉满)/.test(s) ||
+    /(?:增加|加上|添加|加点|加个|来点|来个|加)(?:1点|1些|些|点|个)?(?:特效|动效|转场)/.test(s);
+}
+const combo = [
+  ['zoom', 'neon'], ['whip', 'blast'], ['spin', 'embers'], ['fly', 'neon'],
+];
+
+function soundChange(text) {
+  const s = text.replace(/^(?:全片|全部|把)/, '');
+  if (/^(?:静音吧?|关掉声音|去掉声音|声音关掉|关闭声音)$/.test(s))
+    return { muted: true, musicEnabled: false };
+  if (/^(?:关闭|关掉|去掉|不要|取消)原声$/.test(s)) return { muted: true };
+  if (/^(?:取消静音吧?|(?:开启|打开|恢复|保留)(?:原声|声音))$/.test(s)) return { muted: false };
+  if (/^(?:关闭|关掉|去掉|不要|取消)(?:背景音乐|配乐|音乐)$/.test(s)) return { musicEnabled: false };
+  if (/^(?:开启|打开|恢复|添加|加上|加点|加)(?:背景音乐|配乐|音乐)$/.test(s)) return { musicEnabled: true };
+  const level = s.match(/^(?:背景音乐|配乐|音乐)(?:音量)?(?:调到|调成|设为|改成)?(\d{1,3})%?$/);
+  if (level && +level[1] <= 100) return +level[1] ?
+    { musicEnabled: true, musicVolume: +level[1] } : { musicEnabled: false };
+  const name = s.match(/^(?:背景音乐|配乐|音乐)(?:换成|改成|选择|用)(.+)$/)?.[1];
+  if (name) {
+    const track = Object.entries(globalThis.FlyCutCatalog.music).find(([, title]) => title.split(' · ')[0] === name);
+    if (track) return { musicEnabled: true, musicTrack: track[0] };
+  }
+}
+
 // Local, bounded editing commands. Always produce a new reviewable draft.
 function changePlan(plan, input) {
   const p = structuredClone(plan);
@@ -9,7 +45,7 @@ function changePlan(plan, input) {
   if (!clauses.length || clauses.length > 8) throw Error('每次可输入 1 至 8 条短指令');
   for (const text of clauses) {
     const s = text
-      .replace(/\s/g, '')
+      .replace(/\s/g, '').replace(/(特效|动效|转场)\1+/g, '$1')
       .replace(/[一二三四五六七八九]/g, (c) => String('〇一二三四五六七八九'.indexOf(c)));
     const match = s.match(/第(\d+)(?:个)?(?:镜头|段|镜)/);
     const i = match
@@ -21,15 +57,22 @@ function changePlan(plan, input) {
           : null;
     if (i !== null && !p.clips[i]) throw Error('找不到对应镜头，请检查序号');
     const list = i === null ? p.clips : [p.clips[i]];
-    if (/^(?:全片|全部)?(?:静音|关闭原声)$/.test(s)) {
-      p.muted = true;
+    const sound = soundChange(s);
+    if (sound) {
+      Object.assign(p, sound);
       continue;
     }
-    if (/^(?:全片|全部)?(?:取消静音|保留原声|打开原声|恢复原声)$/.test(s)) {
-      p.muted = false;
+    const post = namedPost(s);
+    const hasFx = post || /后期|特效|动效|转场|旋转|飞入|甩镜|淡化|推近/.test(s);
+    if (hasFx && /(?:删除|删掉|去掉|移除|清空|取消|关掉|关闭|不要|去除|不用|无特效)/.test(s)) {
+      const onlyPost = post || s.includes('后期');
+      for (const c of list) {
+        if (!onlyPost) c.effect = 'cut';
+        if (onlyPost || !/转场|旋转|飞入|甩镜|淡化|推近/.test(s)) c.post = 'none';
+      }
       continue;
     }
-    if (i !== null && /删除|删掉|去掉/.test(s) && !s.includes('特效')) {
+    if (i !== null && /删除|删掉|去掉/.test(s)) {
       if (p.clips.length === 1) throw Error('请至少保留一个镜头');
       p.clips.splice(i, 1);
       continue;
@@ -77,11 +120,30 @@ function changePlan(plan, input) {
           : /淡入|淡化|叠化/.test(s)
             ? 'fade'
             : null;
-    if (fx) {
-      list.forEach((c) => (c.effect = fx));
+    if (post || fx) {
+      for (const c of list) {
+        if (fx) c.effect = fx;
+        if (post) c.post = post;
+      }
       continue;
     }
-    throw Error('未识别“' + text + '”。可尝试「第2段改成1.5秒」或「全部旋转」。');
+    if (/减少特效|特效少点|特效弱1点|减弱特效/.test(s)) {
+      list.forEach((c, k) => {
+        c.post = 'none';
+        c.effect = i === null && k % 3 === 0 ? 'fly' : 'cut';
+      });
+      if (i === null) p.intensity = 'soft';
+      continue;
+    }
+    if (wantsCombo(s)) {
+      list.forEach((c,k) => {
+        const at = (i ?? k) % combo.length;
+        [c.effect, c.post] = combo[at];
+      });
+      if (i === null) p.intensity = 'bold';
+      continue;
+    }
+    throw Error('未识别“' + text + '”。试试“增加炫酷特效”“第2镜加飞雪”或“全部旋转”。');
   }
   for (const c of p.clips) {
     const m = p.media.find((m) => m.id === c.id);
@@ -111,6 +173,10 @@ function dialogueIntent(input, state = {}) {
   const s = spokenText(input);
   const { editing, focus, count = 0 } = state;
   if (!s) return { type: 'help' };
+  const sound = soundChange(s);
+  if (sound) return editing ? { type: 'edit', text: s, target: 0 } : { type: 'sound', sound };
+  if (/^(?:为什么|为何|怎么会|什么是|如何|怎样)/.test(s)) return { type: 'help' };
+  if (/(?:(?<!分)别|不要|不用|不想|不能|取消|停止)(?:再)?(?:给第\d+(?:段|镜头|镜))?(?:添加|增加|加|改|换|删除)/.test(s)) return { type: 'no' };
   if (/^(?:关闭语音|别听了|停止监听|结束对话|关闭麦克风|停止录音|停止语音)$/.test(s)) return { type: 'stop' };
   if (/^(?:好|好的|是|是的|可以|确认|确定|没问题|就这样|继续吧)$/.test(s)) return { type: 'yes' };
   if (/^(?:取消|算了|不要|不用了|不是|否|先不|算了吧)$/.test(s)) return { type: 'no' };
@@ -132,7 +198,8 @@ function dialogueIntent(input, state = {}) {
   if (/^(?:选用|使用|切换到|切换|换成|选择|用)(?:模型)?(?:内置剪辑|内置模型|第\d+个模型)$/.test(s))
     return { type: 'model', index: +(s.match(/\d+/)?.[0] || 0) };
   if (editing && !/重新剪|重新生成|重剪/.test(s)) {
-    let text = s.replace(/(?:然后|接着|并且)/g, '，').replace(/[、,。；]/g, '，').replace(/，+/g, '，')
+    let text = s.replace(/(特效|动效|转场)(?:[、,。;；]*\1)+/g, '$1')
+      .replace(/(?:然后|接着|并且)/g, '，').replace(/[、,。；]/g, '，').replace(/，+/g, '，')
       .replace(/第(\d+)个?(?:镜头|镜|片段|段)/g, '第$1段').replace(/第(\d+)个(?!素)/g, '第$1段')
       .replace(/最后(?:1)?个?(?:镜头|镜|片段|段)/g, '第' + count + '段')
       .replace(/(?:开头|第1段)(?:镜头)?(?=改|换|缩|短|长|加)/g, '第1段')
@@ -142,16 +209,16 @@ function dialogueIntent(input, state = {}) {
       .replace(/段(\d+(?:\.\d+)?)秒/g, '段改成$1秒')
       .replace(/(?:太长了?|短1点|快1点|快1些|短1些|缩短1点|加快1点)/g, '加快节奏')
       .replace(/(?:太短了?|长1点|慢1点|慢1些|长1些|延长1点)/g, '放慢节奏')
-      .replace(/^(?:把)?(?:声音关掉|关掉声音|去掉声音|关掉原声|静音吧|关闭声音|去掉原声)$/, '静音')
+      .replace(/^(?:把)?(?:声音关掉|关掉声音|去掉声音|静音吧|关闭声音)$/, '静音')
       .replace(/^(?:恢复声音|打开声音|取消静音吧)$/, '恢复原声')
-      .replace(/转场/g, '特效').replace(/直切/g, '直接切').replace(/淡进/g, '淡入');
+      .replace(/直切/g, '直接切').replace(/淡进/g, '淡入');
     let target = +(text.match(/第(\d+)段/)?.[1] || 0);
     const again = /^(?:再|它|这段|这个镜头|这一镜|这1镜|刚才的|同1镜|改成|换成|短|长|换1个|换个素材|加快节奏|放慢节奏)/.test(text);
     if (!target && again && focus && !/全片|全部|每个|每段|所有|整体/.test(text)) {
       target = focus;
       text = '第' + focus + '段' + text;
     }
-    if (target && /换1个|换掉|换1镜|换个镜头|换个素材|换成别的|换1段|换个画面/.test(text))
+    if (target && !/特效|转场|动效|后期/.test(text) && !namedPost(text) && /换1个|换掉|换1镜|换个镜头|换个素材|换成别的|换1段|换个画面/.test(text))
       return { type: 'replace', target };
     if (target && /^(?:看看|选择|定位|看|选中|切到)?第\d+段$/.test(text)) return { type: 'focus', target };
     if (!target && /^(?:删掉|删除|去掉|换掉)(?:这段|这个镜头|镜头|1段)?$/.test(text))
@@ -162,6 +229,8 @@ function dialogueIntent(input, state = {}) {
   }
   const scenes = [/旅行|旅游|旅拍/, /极限|运动|体育/, /日常|生活|记录|vlog/i, /美食|探店/, /城市|夜景/, /产品|广告|商品/, /追浪|假期/, /极速|狂飙/, /夏日|派对/];
   let scene = scenes.findIndex((pattern) => pattern.test(s));
+  const exact = globalThis.FlyCutCatalog?.covers.find(item => s.includes(item.name));
+  if (exact) scene = exact.cover;
   if (scene < 0 && /热门|内置参考/.test(s)) scene = 6;
   const ratio = /竖屏|竖版|9:16/.test(s) ? '9:16' : /横屏|横版|16:9/.test(s) ? '16:9' :
     /方形|方版|1:1/.test(s) ? '1:1' : /4:5/.test(s) ? '4:5' : '';
@@ -172,7 +241,10 @@ function dialogueIntent(input, state = {}) {
   const reference = /上传的参考|我的参考|按参考片|用参考视频/.test(s);
   const limit = s.match(/(\d+(?:\.\d+)?)秒/)?.[1];
   const start = /剪辑|试剪|开剪|剪1|剪个|剪成|帮我剪|生成|开始|重剪|重新剪|做1|做个/.test(s);
-  if (scene >= 0 || sample || ratio || limit || fx || start || reference)
-    return { type: 'setup', scene, sample, ratio, limit, fx, start, reference };
+  const extras = exact ? s.replace(exact.name, '') : s;
+  const post = /不要特效|无特效|去掉特效|无后期/.test(extras) ? 'none' :
+    namedPost(extras) || (wantsCombo(extras) ? 'combo' : '');
+  if (scene >= 0 || sample || ratio || limit || fx || start || reference || post)
+    return { type: 'setup', scene, sample, ratio, limit, fx, start, reference, post };
   return { type: 'unknown' };
 }

@@ -9,7 +9,13 @@ test('Standalone page embeds all code, model weights and example media', async (
   assert(html.includes('data-gateway="false"'));
   assert(!/<script[^>]+src=|<link[^>]+stylesheet/i.test(html));
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-  assert.equal(scripts.length, 9);
+  assert.equal(scripts.length, 11);
+  assert(html.includes('id="homeMotion"'));
+  assert(html.includes('id="lightTrails"'));
+  for (const name of ['flycut.svg', 'cinema.jpg']) {
+    assert(!html.includes('"' + name + '"'));
+    assert(html.includes((await readFile('public/' + name)).toString('base64')));
+  }
   assert(html.includes('function blastScene('));
   for (const id of ['blast','storm','blade','bloom']) assert(html.includes("id: '" + id + "'"));
   assert(html.includes('function arcadeScene('));
@@ -19,7 +25,11 @@ test('Standalone page embeds all code, model weights and example media', async (
   for (const [, script] of scripts) new Script(script);
   const data = JSON.parse(html.match(/id="flycut-data">([^<]+)<\/script>/)[1]);
   assert.deepEqual(Buffer.from(data.weights, 'base64'), await readFile('models/weights.bin'));
-  assert.equal(Object.keys(data.examples).length, 12);
+  assert.equal(Object.keys(data.examples).length, 36);
+  assert.equal(Object.keys(data.music).length, 5);
+  for (const [key, file] of Object.entries(data.music))
+    assert.deepEqual(Buffer.from(file, 'base64'), await readFile('public/bgm-' + key + '.mp3'));
+  assert(data.examples['20.jpg'] && data.examples['r8.webm'] && data.examples['fx-blast.jpg']);
   for (const [name, file] of Object.entries(data.examples))
     assert.deepEqual(Buffer.from(file, 'base64'), await readFile('public/' + name));
   const served = await readFile('gateway/embed/index.html', 'utf8');

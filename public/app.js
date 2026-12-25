@@ -46,6 +46,8 @@ const icons = {
   fire: 'M13 2Q4 9 5 15a7 7 0 0 0 14 0q0-4-3-8l-2 4q-3-4-1-9ZM11 21q-3-3 1-7 4 4 1 7',
   upload: 'M12 16V3m-5 5 5-5 5 5 M3 15v5h18v-5',
   spark: 'M10 3Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 3 M19 2v6M16 5h6',
+  game: 'M7 6c3 0 3 1 5 1s2-1 5-1c2 0 3.4 2 4 5l1.1 5.3c.6 3.2-1.9 4.6-4 2.7l-2.6-2.7h-7L5.9 19c-2.1 1.9-4.6.5-4-2.7L3 11c.6-3 2-5 4-5z M6 11.5h4m-2-2v4 M15 12.5h.2 M18 10.5h.2',
+  cloud: 'M6 18a4.6 4.6 0 0 1-1-9 7 7 0 0 1 13.5-.6A5 5 0 0 1 18 18M12 21V10m-4 4 4-4 4 4',
   plus: 'M12 4v16M4 12h16',
   check: 'M5 12.5 10 17.5 19 7.5',
   play: 'M6 4v16l14-8Z',
@@ -61,28 +63,7 @@ const icon = (name, size = 18) =>
 document
   .querySelectorAll('[data-i]')
   .forEach((i) => (i.outerHTML = icon(i.dataset.i, i.closest('h2') ? 23 : 17)));
-// A static bundle of Bézier curves scales with the width of the workspace.
-for (let i = 0; i < 43; i++) {
-  const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  const t = i / 42;
-  line.setAttribute('d', 'M0 ' + (32 + 118*t) + ' C230 ' + (244 - 176*t) +
-    ' 295 ' + (-90 + t*236) + ' 490 ' + (85 + 36*t) + ' S745 ' + (-28 + 236*t) +
-    ' 950 ' + (62 - 150*t));
-  line.setAttribute('opacity', 0.12 + 0.5*Math.pow(Math.cos(3.14*t), 4));
-  line.setAttribute('stroke-width', i % 11 === 0 ? 1.35 : 0.7);
-  $('filaments').append(line);
-}
-const labels = [
-  '旅行大片',
-  '极限运动',
-  '日常记录',
-  '美食探店',
-  '城市夜景',
-  '产品广告',
-  '追浪假期',
-  '极速狂飙',
-  '夏日派对',
-];
+const { scenes, hits, covers, posts } = globalThis.FlyCutCatalog;
 const presets = ['fly', 'spin', 'fade', 'cut', 'zoom', 'whip'],
   fxLabels = ['弧线飞入', '旋转入场', '交叉淡化', '直接切换', '快速推近', '横向甩镜'];
 const esc = (v) =>
@@ -95,7 +76,7 @@ const total = (p) => p.clips.reduce((a, c) => a + c.duration, 0).toFixed(2);
 const poster =
   pageEngine?.poster ||
   ((id) =>
-    /^p\d$/.test(id) ? id[1] + '.jpg' : /^r\d$/.test(id) ? +id[1] + 6 + '.jpg' : '/thumb/' + id + '.jpg');
+    /^p\d+$/.test(id) ? id.slice(1) + '.jpg' : /^r\d+$/.test(id) ? hits[+id.slice(1)].cover + '.jpg' : '/thumb/' + id + '.jpg');
 const preview =
   pageEngine?.preview ||
   ((c) =>
@@ -115,12 +96,15 @@ let refs = [],
   undo = [],
   lastAction = '';
 const show = (html, view = '') => {
+  $('styles').querySelector('video')?.pause();
+  soundDesk.stop();
   dlg.className = view;
   dlg.innerHTML = html;
   window.FlyCutTalk?.mount(view);
   if (!dlg.open) dlg.showModal();
   dlg.scrollTop = 0;
 };
+dlg.addEventListener('close', () => soundDesk.stop());
 function closeBox() {
   if (!jobID) {
     dlg.querySelector('video')?.pause();
@@ -177,6 +161,7 @@ function moveAsset(index, delta) {
   list.children[index + delta].scrollIntoView({ block: 'nearest' });
 }
 function library() {
+  soundDesk.refresh();
   $('count').textContent = assets.length ? assets.length + ' 个素材' : '最多 24 个';
   $('library').innerHTML = assets.length
     ? '<div class="list">' +
@@ -190,7 +175,7 @@ function library() {
             '">' +
             esc(a.name) +
             '<br><small>' +
-            (a.type === 'image' ? '图片' : a.sourceDuration.toFixed(1) + ' 秒') +
+            (a.type === 'image' ? '图片' : a.sourceDuration.toFixed(1) + ' 秒 · ' + (a.hasAudio ? '有原声' : '无音轨')) +
             ' · ' +
             a.sourceWidth +
             ' × ' +
@@ -204,21 +189,21 @@ function library() {
         )
         .join('') +
       '</div><div class="buttons"><button class="primary" onclick="$(\'files\').click()">＋ 继续添加</button><button onclick="assets=[];library()">清空列表</button></div>'
-    : '<div class="drop" id="dropzone"><div class="fan"><img alt="" src="' +
+    : '<div class="drop" id="dropzone"><div class="fan" aria-hidden="true"><img alt="" src="' +
       poster('p7') +
       '"><img alt="" src="' +
       poster('p8') +
       '"><img alt="" src="' +
       poster('p6') +
-      '"><span class="play-mark">' + icon('play', 17) + '</span></div><button class="primary" onclick="$(\'files\').click()">' +
-      icon('plus', 20) +
+      '"><span class="play-mark">' + icon('play', 19) + '</span><i class="launch-ring"><i class="orbit-light"></i><i class="orbit-light"></i></i><i class="beam"></i><span class="rising"></span></div><button class="primary" onclick="$(\'files\').click()">' +
+      icon('cloud', 21) +
       (pageEngine ? '选择本地素材' : '上传素材') +
       '</button><p>或将视频和图片拖到这里</p><small>' +
       (pageEngine ? 'MP4、WebM、JPG、PNG 等 · 无需上传' : 'MP4、MOV、WebM、JPG、PNG 等') +
       '</small></div><div class="sample-actions"><button class="demo" onclick="demo()">' +
       icon('play', 15) +
       ' 使用示例素材试剪</button><button type="button" class="try-arcade" onclick="previewComposition()">' +
-      icon('spark', 16) + ' 动效试玩</button></div>';
+      icon('game', 18) + ' 动效试玩</button></div>';
   const zone = $('dropzone');
   if (zone) zone.onclick = (e) => {
     if (!e.target.closest('button')) $('files').click();
@@ -228,7 +213,7 @@ function library() {
 function demo() {
   assets = [0, 1, 6, 2, 4, 7, 8].map((n) => ({
     id: 'p' + n,
-    name: labels[n] + '.jpg',
+    name: covers[n].name + '.jpg',
     type: 'image',
     sourceWidth: 500,
     sourceHeight: 329,
@@ -281,8 +266,75 @@ $('fx').onchange = () => {
   $('intensity').disabled = effect === 'cut';
   $('fx').title = effect === 'match' ? '硬切保持直切，渐变用淡化，镜头开头的闪变用甩镜近似' : '';
 };
+function activeStyle() {
+  return tab === 2 ? null : (tab ? hits : scenes)[indices[tab]];
+}
+function chosenPost() {
+  return $('post').value === 'auto' ? activeStyle()?.post || 'none' : $('post').value;
+}
+function postOptions(value) {
+  return Object.entries(posts).map(([key, label]) =>
+    '<option value="' + key + '"' + (key === value ? ' selected' : '') + '>' +
+    (key === 'none' ? '无后期' : label) + '</option>').join('');
+}
+function lightPass(key) {
+  if (!key || key === 'none' || !Object.hasOwn(posts, key)) return '';
+  const src = pageEngine ? pageEngine.sampleURL('fx-' + key) : 'fx-' + key + '.jpg';
+  return '<i class="post-layer" aria-hidden="true" style="background-image:url(' + src + ')"></i>';
+}
+function refreshPost() {
+  const key = chosenPost();
+  const summary = key === 'combo' ? '组合转场 + 光效' : key === 'none' ? '保留原画' : posts[key];
+  $('postHint').textContent = summary + ' · 可逐镜调整';
+  const selected = $('styles').querySelector('.card.on');
+  if (selected) {
+    selected.querySelector('.post-layer')?.remove();
+    selected.insertAdjacentHTML('beforeend', lightPass(key === 'combo' ? 'neon' : key));
+  }
+}
+$('post').innerHTML = '<option value="auto">跟随风格</option><option value="combo">炫酷混搭</option>' + postOptions('auto');
+$('post').onchange = refreshPost;
+
+function styleGallery(n, el) {
+  const items = n ? hits : scenes;
+  const selected = indices[n];
+  const current = items[selected];
+  el.innerHTML = '<div class="grid style-grid ' + (n ? 'hits' : 'scenes') + '">' +
+    items.map((item,i) => {
+      const on = selected === i;
+      const meta = n ? item.seconds + 's' : item.rhythm;
+      return '<button type="button" class="card' + (on ? ' on' : '') +
+        '" aria-label="' + item.name + '" title="' + item.name + ' · ' + item.rhythm + ' · ' + posts[item.post] +
+        '" aria-pressed="' + on + '" data-choice="' + i + '"><img alt="" src="' + poster('p' + item.cover) +
+        '"><strong>' + item.name + '</strong><span class="card-meta">' + meta + '</span>' +
+        (!on ? lightPass(item.post) : '') + '</button>';
+    }).join('') + '</div>';
+  for (const button of el.querySelectorAll('[data-choice]')) {
+    button.onclick = () => {
+      const i = Number(button.dataset.choice);
+      if (indices[n] === i) return;
+      indices[n] = i;
+      mode(n);
+      el.querySelector('.on').focus({ preventScroll: true });
+    };
+  }
+  if (n) {
+    const id = 'r' + selected;
+    const url = pageEngine ? pageEngine.sampleURL(id) : id + '.webm';
+    el.insertAdjacentHTML('beforeend',
+      '<div class="with-video"><video controls playsinline loop preload="metadata" poster="' +
+      poster('p' + current.cover) + '" src="' + url + '"></video><div><b>' + current.name +
+      '</b><p>' + current.rhythm + ' · ' + current.seconds + ' 秒</p><small>内置样片 · 非实时热榜</small>' +
+      '</div></div><div class="saved" id="savedRefs"></div>');
+    soundDesk.sample(el.querySelector('.with-video video'));
+    showRefs();
+  }
+  refreshPost();
+}
 function mode(n) {
+  $('styles').querySelector('video')?.pause();
   tab = n;
+  $('styleCount').textContent = n === 2 ? '自选参考片' : n ? hits.length + ' 条样片' : scenes.length + ' 个场景';
   $('matchFx').disabled = $('matchFx').hidden = !n;
   if (!n && $('fx').value === 'match') $('fx').value = 'fly';
   $('fx').onchange();
@@ -303,6 +355,8 @@ function mode(n) {
       : '<div class="drop"><button class="primary" onclick="$(\'reference\').click()">' +
         icon('upload') +
         '上传参考视频</button><p>将喜欢的视频拖到这里</p><small>分析镜头时长和运动节奏，不混入参考画面和声音</small></div>';
+    refreshPost();
+    soundDesk.refresh();
     drop('styles', true);
     el.insertAdjacentHTML('beforeend', '<div class="saved" id="savedRefs"></div>');
     showRefs();
@@ -310,39 +364,8 @@ function mode(n) {
   }
   el.ondrop = null;
   el.ondragover = null;
-  el.innerHTML =
-    '<div class="grid">' +
-    (n ? labels.slice(6) : labels.slice(0, 6))
-      .map(
-        (s, i) =>
-          '<button class="card ' +
-          (i === indices[n] ? 'on' : '') +
-          '" aria-pressed="' +
-          (i === indices[n]) +
-          '" onclick="indices[' +
-          n +
-          ']=' +
-          i +
-          ';mode(' +
-          n +
-          ')"><img alt="" src="' +
-          poster('p' + (i + n * 6)) +
-          '"><strong>' +
-          s +
-          '</strong></button>',
-      )
-      .join('') +
-    '</div>';
-  if (n)
-    el.innerHTML +=
-      '<div class="with-video"><video controls playsinline muted loop poster="' + poster('p' + (indices[1] + 6)) + '" src="' +
-      (pageEngine ? pageEngine.sampleURL('r' + indices[1]) : 'r' + indices[1] + '.webm') +
-      '"></video><p><b>' +
-      labels[indices[1] + 6] +
-      '</b><br>内置风格样片 · ' +
-      [8, 5, 5.6][indices[1]] +
-      ' 秒<br><small>参考节奏和画面变化，非实时热榜</small></p></div><div class="saved" id="savedRefs"></div>';
-  if (n) showRefs();
+  styleGallery(n, el);
+  soundDesk.refresh();
 }
 // The upload meter follows actual transmitted bytes, including multiple files.
 function sendMedia(file, signal, update) {
@@ -446,7 +469,7 @@ function help() {
       (hosted
         ? '<p>本工作台由香港服务器处理素材。能登录此工作台的人可以查看、导出和删除全部作品。</p>'
         : '<p>素材和作品都保存在本机。点「语音」或按 Alt + V 开始连续对话，浏览器可能联网识别。说“用示例素材剪一条竖屏旅行大片”，生成后可以说“第二镜短一点”“再短一点”“撤销”“合成”。说“停止监听”可关闭麦克风。</p>') +
-      '<p>一般视频请使用 MP4 或 WebM，单文件最多 1 GB、10 分钟。浏览器无法播放的参考片仍可由 FFmpeg 分析。</p><p>预设按场景模板选择镜头。参考模式分析前 60 秒内最多 36 个有效镜头，匹配内容、明暗和运动强度。素材不够长时会缩短成片。</p><p>在方案里可以调整顺序、截取区间和转场。选「跟随参考」会近似匹配硬切、渐变和闪变。默认确认后渲染 MP4，也可在执行方式中选择自动合成。OpenReel 工程需保留原素材以便重新链接。</p><p>「模型设置」支持 OpenAI 兼容接口、Responses、Claude 和 Gemini，可保存多个模型。每次可在「剪辑模型」中选择。选用外部模型会发送剪辑要求和镜头参数，缩略图需单独勾选。调用失败会标明原因并保留内置方案。</p><p>短指令支持按序号调整镜头，如「删除第2段」「第3段移到开头」「第1段改成2秒」「全部淡入」「静音」。多条以逗号分隔，按修改后的顺序执行。</p><p>移出工作台不会删除已保存的副本。清理缓存会删除本应用保存的全部素材副本，历史 MP4 仍可观看。</p><div class="buttons"><button onclick="purge()">清理素材缓存</button><button class="primary" onclick="closeBox()">知道了</button></div>',
+      '<p>一般视频请使用 MP4 或 WebM，单文件最多 1 GB、10 分钟。浏览器无法播放的参考片仍可由 FFmpeg 分析。</p><p>预设按场景模板选择镜头。参考模式分析前 60 秒内最多 36 个有效镜头，匹配内容、明暗和运动强度。素材不够长时会缩短成片。</p><p>在方案里可以调整顺序、截取区间和转场。选「跟随参考」会近似匹配硬切、渐变和闪变。默认确认后渲染 MP4，也可在执行方式中选择自动合成。</p><p>想直接播放或分享，请下载 MP4。OpenReel 工程是给其他剪辑软件继续编辑的 JSON 文件，记录镜头、时长和转场。请保留原素材，动态光效只写入成片。在本机可从「我的作品」点「查看」再「继续精修」。</p><p>「模型设置」支持 OpenAI 兼容接口、Responses、Claude 和 Gemini，可保存多个模型。每次可在「剪辑模型」中选择。选用外部模型会发送剪辑要求和镜头参数，缩略图需单独勾选。调用失败会标明原因并保留内置方案。</p><p>短指令支持按序号调整镜头，如「删除第2段」「第3段移到开头」「第1段改成2秒」「增加炫酷特效」「第2镜加飞雪」「去掉后期」「关闭原声」「开启背景音乐」「静音」。多条以逗号分隔，按修改后的顺序执行。</p><p>移出工作台不会删除已保存的副本。清理缓存会删除本应用保存的全部素材副本，历史 MP4 仍可观看。</p><div class="buttons"><button onclick="purge()">清理素材缓存</button><button class="primary" onclick="closeBox()">知道了</button></div>',
   );
 }
 async function purge() {
@@ -558,7 +581,7 @@ async function run(action, body, auto = false) {
           window.FlyCutTalk?.notice('合成完成，可以说“播放”“下载成片”或“继续精修”。');
           return;
         }
-        draft = result.result;
+        draft = body.combo ? changePlan(result.result, '增加炫酷特效') : result.result;
         window.FlyCutTalk?.newDraft();
         undo = [];
         lastAction = '';
@@ -593,6 +616,7 @@ function begin(review = false) {
   }
   if (tab === 2 && !ref) return msg('请先上传参考视频');
   run('plan', {
+    ...soundDesk.home(),
     ids: assets.map((m) => m.id),
     mode: tab,
     ref: ref?.id,
@@ -601,6 +625,8 @@ function begin(review = false) {
     limit: +$('lengths').value,
     effect: $('fx').value,
     intensity: $('intensity').value,
+    post: chosenPost() === 'combo' ? 'none' : chosenPost(),
+    combo: chosenPost() === 'combo',
     assist: selectedAssistant(),
   }, !review && $('execution').value === 'auto');
 }
@@ -686,9 +712,9 @@ function edit() {
           return (
             '<div id="shot' +
             i +
-            '" class="shot"><img alt="" src="' +
+            '" class="shot"><div class="shot-pic"><img alt="" src="' +
             preview(c) +
-            '"><div><select aria-label="镜头 ' +
+            '">' + lightPass(c.post) + '</div><div><select aria-label="镜头 ' +
             (i + 1) +
             ' 素材" onchange="setClip(' +
             i +
@@ -722,7 +748,7 @@ function edit() {
             '" onchange="setClip(' +
             i +
             ",'duration',+this.value)\"></label>" +
-            '<select aria-label="入场效果" onchange="setClip(' +
+            '<div class="shot-effects"><select aria-label="入场效果" onchange="setClip(' +
             i +
             ",'effect',this.value)\">" +
             presets
@@ -737,7 +763,8 @@ function edit() {
                   '</option>',
               )
               .join('') +
-            '</select><div class="ops">' +
+            '</select><select aria-label="镜头 ' + (i+1) + ' 后期" onchange="setClip(' + i +
+            ",'post',this.value)\">" + postOptions(c.post || 'none') + '</select></div><div class="ops">' +
             '<button ' +
             (i === 0 ? 'disabled' : '') +
             ' onclick="move(' +
@@ -754,13 +781,12 @@ function edit() {
           );
         })
         .join('') +
-      '</div><div class="adjust"><button onclick="alter(()=>draft.clips.forEach(c=>c.duration=Math.max(.16,Math.round(c.duration*20)/25)),\'已缩短各镜头时长\')">加快节奏</button><button onclick="alter(()=>draft.clips.forEach((c,i)=>c.effect=i%3===0?\'fly\':\'cut\'))">减少特效</button><button ' +
+      '</div><div class="adjust"><button onclick="alter(()=>draft.clips.forEach(c=>c.duration=Math.max(.16,Math.round(c.duration*20)/25)),\'已缩短各镜头时长\')">加快节奏</button><button class="mix-fx" onclick="FlyCutTalk.send(\'增加炫酷特效\')">炫酷混搭</button><button onclick="FlyCutTalk.send(\'减少特效\')">减少特效</button><button ' +
       (p.clips.length >= 60 ? 'disabled' : '') +
       ' onclick="alter(()=>draft.clips.push({...draft.clips.at(-1)}))">复制末镜</button><button ' +
       (!undo.length ? 'disabled' : '') +
-      ' onclick="draft=undo.pop();lastAction=\'\';edit()">撤销</button><button id="previewFlight" type="button" onclick="previewComposition()">' + icon('spark', 15) + '预演动效</button><label><input type="checkbox" ' +
-      (p.muted ? 'checked' : '') +
-      ' onchange="draft.muted=this.checked">静音</label></div>' +
+      ' onclick="draft=undo.pop();lastAction=\'\';edit()">撤销</button><button id="previewFlight" type="button" onclick="previewComposition()">' + icon('spark', 15) + '预演动效</button></div>' +
+      '<div id="editSound" class="sound-desk" role="group" aria-label="成片声音"></div>' +
       '<div class="talk-slot"></div><p class="feedback" role="status">' +
       esc(lastAction) +
       '</p><div class="confirm"><b>' +
@@ -771,9 +797,10 @@ function edit() {
       p.width +
       ' × ' +
       p.height +
-      '</small><button onclick="saveEdit()">下载工程</button><button class="primary" onclick="run(\'render\',draft)">确认并合成</button></div>',
+      '</small><button onclick="saveEdit()" title="下载 OpenReel 时间线 JSON，需保留原素材。要观看视频请选择确认并合成。">下载工程</button><button class="primary" onclick="run(\'render\',draft)">确认并合成</button></div>',
     'editor',
   );
+  soundDesk.mount($('editSound'), p);
   $('resume').hidden = false;
 }
 async function saveEdit() {
@@ -784,6 +811,9 @@ async function saveEdit() {
     el.download = 'FlyCut.openreel.json';
     el.click();
     setTimeout(() => URL.revokeObjectURL(el.href), 5000);
+    const feedback = dlg.querySelector('.feedback');
+    if (feedback) feedback.textContent = '已导出 OpenReel 时间线 JSON。请保留原素材，动态光效只写入成片。';
+    return true;
   } catch (e) {
     lastAction = e.message;
     edit();
@@ -796,7 +826,7 @@ function finished(w) {
   const ext = pageEngine ? w.ext : 'mp4';
   show(
     heading(w.title + ' · 成片') +
-      '<video controls playsinline autoplay muted src="' +
+      '<video controls playsinline preload="auto" src="' +
       video +
       '"></video><p>' +
       w.width +
@@ -808,9 +838,11 @@ function finished(w) {
       w.clips.length +
       ' 个镜头 · ' +
       ext.toUpperCase() +
-      '</p><div class="buttons"><button onclick="edit()">继续精修</button><a href="' +
+      '</p><div class="audio-result">' + esc(soundDesk.summary(w, true)) +
+      '<button id="playMovie" type="button" hidden>点击播放</button></div>' +
+      '<div class="buttons"><button onclick="edit()">继续精修</button><a href="' +
       project +
-      '" download="FlyCut.openreel.json">OpenReel 工程</a><a class="primary" href="' +
+      '" download="FlyCut.openreel.json" title="可导入支持 OpenReel v3 的编辑器，需重新关联素材">OpenReel 工程 · JSON</a><a class="primary" href="' +
       video +
       (pageEngine ? '' : '?download') +
       '" download="FlyCut.' +
@@ -818,14 +850,22 @@ function finished(w) {
       '">下载 ' +
       ext.toUpperCase() +
       '</a></div><p><small>' +
+      'OpenReel 工程记录镜头、时长和转场，不包含原素材。' +
+      (w.musicEnabled ? '配乐已写入成片，不随 JSON 导出。' : '') +
+      (w.clips.some(c => c.post && c.post !== 'none') ? '动态光效只写入成片。' : '') +
       (publicDemo
         ? '演示作品约 2 小时后清理，请在刷新或离开前下载成片和工程。'
         : pageEngine
           ? '影片仅保留在当前页面，请在关闭前下载。工程需保留原始素材。'
-        : '工程文件需搭配原始素材使用。成片已存入「我的作品」。') +
+        : '成片已存入「我的作品」，可随时继续精修。') +
       '</small></p>',
     'movie',
   );
+  const player = dlg.querySelector('video'), start = $('playMovie');
+  player.onplaying = () => { start.hidden = true; };
+  const play = () => player.play().catch(() => { start.hidden = false; });
+  start.onclick = play;
+  play();
 }
 async function works() {
   if (jobID) return;
@@ -844,9 +884,9 @@ async function works() {
                 new Date(w.date).toLocaleDateString() +
                 ' · ' +
                 total(w) +
-                ' 秒</small></span><button onclick="draft=historyList[' +
+                ' 秒</small></span><button onclick="draft=structuredClone(historyList[' +
                 i +
-                '];undo=[];lastAction=\'\';finished(draft)">查看</button><button onclick="removeWork(' +
+                ']);undo=[];lastAction=\'\';finished(draft)">查看</button><button onclick="removeWork(' +
                 i +
                 ')">' + (publicDemo ? '移出列表' : '删除') + '</button></div>',
             )

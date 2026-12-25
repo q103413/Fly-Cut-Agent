@@ -1,4 +1,5 @@
 // Local H.264 renderer. No shell, web resources, or model-generated filter strings.
+import { postOf, postStrength, sheet, soundSettings } from '../core/catalog.mjs';
 import { motion, effects } from '../core/motion.mjs';
 import { spawn } from 'node:child_process';
 import { isAbsolute, join, resolve, dirname } from 'node:path';
@@ -48,7 +49,7 @@ function run(cmd, args, cwd, report, signal) {
   });
 }
 
-function filters(clip, index, frames, plan, audio, hasAudio, samples, keepLast) {
+function filters(clip, index, frames, plan, audio, hasAudio, samples, keepLast, matte) {
   const { width: w, height: h, fps } = plan;
   const g = [];
   const fx = clip.effect || 'cut';
@@ -126,9 +127,20 @@ function filters(clip, index, frames, plan, audio, hasAudio, samples, keepLast) 
     g.push('[back][layer]overlay=' + offsets + 'shortest=1:format=yuv420[mix]');
     out = 'mix';
   }
+  // Capture the clean outgoing frame before applying the light pass.
   if (keepLast) {
-    g.push('[' + out + ']split[output][capture]');
+    g.push('[' + out + ']split[clean][capture]');
     g.push('[capture]trim=start_frame=' + (frames - 1) + ',setpts=PTS-STARTPTS[still]');
+    out = 'clean';
+  }
+  if (matte) {
+    const { columns, rows } = sheet;
+    g.push('[' + matte + ':v:0]untile=' + columns + 'x' + rows +
+      ',loop=loop=-1:size=' + columns * rows + ',trim=end_frame=' + frames +
+      ',settb=1/' + fps + ',setpts=N,scale=' + w + ':' + h + ',setsar=1,format=gbrp[light]');
+    g.push('[' + out + ']format=gbrp[base]');
+    g.push('[base][light]blend=all_mode=screen:all_opacity=' + postStrength(plan.intensity) +
+      ':shortest=1,format=yuv420p[output]');
   } else g.push('[' + out + ']null[output]');
   if (audio) {
     // Keep silence for missing tracks; encode AAC once, avoiding per-cut AAC delay.
@@ -160,6 +172,7 @@ function filters(clip, index, frames, plan, audio, hasAudio, samples, keepLast) 
  */
 export async function render(plan, outputPath, onProgress = () => {}, signal) {
   const { width, height, fps, clips } = plan;
+  const { musicEnabled, musicTrack, musicVolume } = soundSettings(plan);
   if (
     ![width, height].every((d) => Number.isInteger(d) && d >= 16 && d <= 4096 && d % 2 === 0) ||
     !Number.isFinite(fps) ||
@@ -185,6 +198,7 @@ export async function render(plan, outputPath, onProgress = () => {}, signal) {
     ) {
       throw new Error('镜头参数无效');
     }
+    postOf(c.post);
     duration += c.duration;
     const startFrame = totalFrames;
     totalFrames = Math.max(startFrame + 1, Math.round(duration * fps));
@@ -241,7 +255,7 @@ export async function render(plan, outputPath, onProgress = () => {}, signal) {
       const seconds = frames / fps;
       const keepLast =
         i + 1 < clips.length && !['cut', 'zoom'].includes(clips[i + 1].effect || 'cut') && spans[i + 1].frames > 2;
-      const graph = filters(clip, i, frames, plan, audio, audioSources.has(clip.path), samples, keepLast);
+      const post = postOf(clip.post);
       const args = [
         ...quiet,
         '-abort_on',
@@ -256,6 +270,9 @@ export async function render(plan, outputPath, onProgress = () => {}, signal) {
       args.push('-i', clip.path);
       const backdrop = i && !['cut', 'zoom'].includes(clip.effect || 'cut') && frames > 2 ? 'end' + (i - 1) + '.bmp' : '';
       if (backdrop) args.push('-framerate', fps, '-i', backdrop);
+      const matte = post === 'none' ? 0 : backdrop ? 2 : 1;
+      if (matte) args.push('-i', join(import.meta.dirname, '..', 'public', 'fx-' + post + '.jpg'));
+      const graph = filters(clip, i, frames, plan, audio, audioSources.has(clip.path), samples, keepLast, matte);
       args.push('-filter_complex', graph, '-map', '[output]');
       if (audio) args.push('-map', '[sound]', '-c:a', 'pcm_s16le', '-ar', rate);
       const file = 'part' + i + '.mov';
@@ -302,12 +319,22 @@ export async function render(plan, outputPath, onProgress = () => {}, signal) {
       1,
       '-i',
       'segments.ffconcat',
-      '-map',
-      '0:v:0',
-      '-c:v',
-      'copy',
     ];
-    if (audio) mux.push('-map', '0:a:0', '-c:a', 'aac', '-b:a', '192k');
+    // Mix once on the complete timeline. A cut never restarts the music.
+    if (musicEnabled) {
+      const song = join(import.meta.dirname, '..', 'public', 'bgm-' + musicTrack + '.mp3');
+      const length = Math.round(totalFrames * rate / fps);
+      const fade = Math.max(1, Math.min(Math.round(length / 4), rate * .6));
+      const score = '[1:a:0]aresample=' + rate + ',atrim=end_sample=' + length +
+        ',asetpts=N/SR/TB,volume=' + musicVolume / 100 +
+        ',afade=t=in:ns=' + Math.min(960, fade) + ',afade=t=out:ss=' + (length - fade) + ':ns=' + fade;
+      const mix = audio
+        ? '[music];[0:a:0][music]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.96:level=0:latency=1'
+        : '';
+      mux.push('-stream_loop', '-1', '-i', song, '-filter_complex', score + mix + '[mix]');
+    }
+    mux.push('-map', '0:v:0', '-c:v', 'copy');
+    if (musicEnabled || audio) mux.push('-map', musicEnabled ? '[mix]' : '0:a:0', '-c:a', 'aac', '-b:a', '192k');
     mux.push('-movflags', '+faststart', 'final.mp4');
     await run(ffmpeg, mux, dir, (t) => progress(0.96 + 0.035 * Math.min(1, (t * fps) / totalFrames)), signal);
     await rename(join(dir, 'final.mp4'), output);

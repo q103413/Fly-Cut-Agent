@@ -5,46 +5,49 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#090a0f" />
     <title>飞剪 FlyCut · 智能剪辑工作台</title>
+    <link rel="icon" href="flycut.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body data-hosted="false">
     <header>
       <div class="topbar">
-        <b class="logo">
-          <svg width="38" height="34" viewBox="0 0 40 36" fill="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="mark" x1="0" x2="1" y1="0" y2="1">
-                <stop stop-color="#8affed"/><stop offset="1" stop-color="#28e6bb"/>
-              </linearGradient>
-            </defs>
-            <path fill="url(#mark)" d="M1 4Q1 0 5 2L23 15Q27 18 23 21L5 34Q1 36 1 32L8 18Z" />
-            <path fill="#9880ff" d="M17 2Q18 0 21 2L38 15Q42 18 38 21L21 34Q18 36 17 34L29 18Z" />
-          </svg>FlyCut
+        <b class="logo" aria-label="FlyCut">
+          <img class="brand-wing" width="46" height="43" src="flycut.svg" alt="FlyCut" />
+          <svg xmlns="http://www.w3.org/2000/svg" class="wordmark" viewBox="0 0 144 40" fill="#f7f7ff" aria-hidden="true">
+            <g transform="translate(7 1) skewX(-12)">
+              <path d="M1 3H24V9H8.5V14.3H21V20.5H8.5V31H1Z M26 3H33V31H26Z"/>
+              <path d="M35 10H42.6L49 23.8 54 10H61L51.8 32Q49.3 38 43 38H36V32.6H41.4Q43.8 32.6 44.6 30.6Z"/>
+              <path d="M86 5.5 83.6 11C81 9.4 78.8 8.8 75.7 8.8 70.7 8.8 67.8 11.8 67.8 17 67.8 22.4 70.9 25.1 75.9 25.1 79 25.1 81.7 24.4 84.2 22.8L86.2 28.6C83.8 30.4 79.7 31.6 75 31.6 65.6 31.6 60.2 26.5 60.2 17.2 60.2 8.4 65.5 2.5 75.6 2.5 79.9 2.5 83.7 3.7 86 5.5Z"/>
+              <path d="M88.5 10H95.5V21.4Q95.5 25.9 99.4 25.9 104.3 25.9 104.3 20.5V10H111.3V31H104.6V28.5Q102 31.5 96.8 31.5 88.5 31.5 88.5 22Z M118.4 4.5H125.4V10H132.9V15.6H125.4V22.7Q125.4 25.6 128.1 25.6H132.5V31H125.8Q118.4 31 118.4 23.8V15.6H114V10H118.4Z"/>
+            </g>
+          </svg>
         </b>
         <nav aria-label="主导航">
           <button class="on" onclick="modal.close();scrollTo(0,0)"><i data-i="workspace"></i>剪辑工作台</button>
           <button onclick="works()"><i data-i="folder"></i>我的作品</button>
         </nav>
-        <button class="right help" aria-label="帮助" onclick="help()"><i data-i="help"></i><span>帮助</span></button>
+        <button id="homeMotion" class="right" type="button" aria-label="首页动效" aria-pressed="false" title="首页动效" hidden>
+          <span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>动效</span>
+        </button>
+        <button class="help" aria-label="帮助" onclick="help()"><i data-i="help"></i><span>帮助</span></button>
         <span class="avatar">本地运行</span>
       </div>
     </header>
     <main>
       <div class="hero">
-        <svg class="ribbons" viewBox="0 0 950 164" preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="trail">
-              <stop stop-color="#7265ff" stop-opacity="0"/>
-              <stop offset=".34" stop-color="#9461ff"/>
-              <stop offset=".62" stop-color="#657eff"/>
-              <stop offset=".84" stop-color="#41eddf"/>
-              <stop offset="1" stop-color="#34ffb2" stop-opacity="0"/>
-            </linearGradient>
-          </defs>
-          <g id="filaments" stroke="url(#trail)" fill="none"></g>
-        </svg>
-        <h1><em>AI</em> 智能剪辑</h1>
-        <p class="sub">上传素材，选择喜欢的风格，一键生成可编辑的短片</p>
+        <div class="cinema" aria-hidden="true">
+          <div class="hero-film">
+            <img src="cinema.jpg" alt="" width="2172" height="724" fetchpriority="high" />
+            <canvas id="lightTrails"></canvas>
+          </div>
+        </div>
+        <div class="hero-copy">
+          <h1><em>AI</em> 智能剪辑<svg width="46" height="39" viewBox="0 0 46 39" aria-hidden="true" fill="currentColor">
+            <path d="M15 6C17 19 19 21 30 22 19 23 17 25 15 38 13 25 11 23 0 22 11 21 13 19 15 6Z"/>
+            <path fill="#79f5ff" d="M34 0C35 7 36 8 42 9 36 10 35 11 34 18 33 11 32 10 26 9 32 8 33 7 34 0Z"/>
+          </svg></h1>
+          <p class="sub">上传素材，选择风格，一键生成可编辑的短片</p>
+        </div>
       </div>
       <div id="talkHome"></div>
       <div class="ingest" id="ingest" hidden>
@@ -58,16 +61,22 @@
           <div id="library"></div>
         </section>
         <section>
-          <h2><i data-i="layers"></i>剪辑风格</h2>
+          <h2><i data-i="layers"></i>剪辑风格<small id="styleCount" class="right"></small></h2>
           <div class="tabs">
             <button onclick="mode(0)"><i data-i="grid"></i> 预设场景</button
-            ><button onclick="mode(1)"><i data-i="fire"></i> 热门参考</button
+            ><button onclick="mode(1)"><i data-i="fire"></i> 热门爆款</button
             ><button onclick="mode(2)"><i data-i="upload"></i> 上传参考</button>
           </div>
           <div id="styles"></div>
+          <div class="post-strip">
+            <label for="post"><i data-i="spark"></i>成片后期</label>
+            <select id="post"></select>
+            <small id="postHint"></small>
+          </div>
         </section>
       </div>
       <footer>
+        <div id="homeSound" class="sound-desk" role="group" aria-label="剪辑声音"></div>
         <div class="model-box">
           <div class="model-row">
             <label for="modelSelect"><i data-i="cpu"></i>剪辑模型</label>
@@ -144,13 +153,16 @@
     />
     <dialog id="modal"></dialog>
     <script src="commands.js"></script>
+    <script src="catalog.js"></script>
     <script src="blast.js"></script>
     <script src="arcade.js"></script>
     <script src="flight-effects.js"></script>
     <script src="composition.js"></script>
+    <script src="sound.js"></script>
     <script src="app.js"></script>
     <script src="models.js"></script>
     <script src="generation.js"></script>
     <script src="dialogue.js"></script>
+    <script src="home.js"></script>
   </body>
 </html>

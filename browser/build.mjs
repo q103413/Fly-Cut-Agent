@@ -2,6 +2,7 @@
 import { build } from 'esbuild';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { covers, hits, posts, music } from '../core/catalog.mjs';
 import { system } from '../core/protocol.mjs';
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const text = (path) => readFile(path, 'utf8');
@@ -10,15 +11,20 @@ const data = {
   topology: JSON.parse(await text('models/model.json')),
   weights: await encoded('models/weights.bin'),
   examples: {},
+  music: {},
 };
+for (const key of Object.keys(music)) data.music[key] = await encoded('public/bgm-' + key + '.mp3');
 for (const [count, ext] of [
-  [9, '.jpg'],
-  [3, '.webm'],
+  [covers.length, '.jpg'],
+  [hits.length, '.webm'],
 ]) {
   for (let n = 0; n < count; n++) {
     const name = (ext === '.jpg' ? '' : 'r') + n + ext;
     data.examples[name] = await encoded('public/' + name);
   }
+}
+for (const key of Object.keys(posts)) {
+  if (key !== 'none') data.examples['fx-' + key + '.jpg'] = await encoded('public/fx-' + key + '.jpg');
 }
 const bundle = await build({
   entryPoints: ['browser/main.mjs'],
@@ -50,12 +56,16 @@ const notices = [
 const css = (await text('public/style.css')) + '\n' + (await text('browser/browser.css'));
 const scripts = [
   bundle.outputFiles[0].text,
-  ...(await Promise.all(['commands', 'blast', 'arcade', 'flight-effects', 'composition', 'app', 'models', 'dialogue'].map((name) => text('public/' + name + '.js')))),
+  ...(await Promise.all(['commands', 'blast', 'arcade', 'flight-effects', 'composition', 'sound', 'app', 'models', 'dialogue', 'home'].map((name) => text('public/' + name + '.js')))),
 ];
+const emblem = 'data:image/svg+xml;base64,' + await encoded('public/flycut.svg');
+const cinema = 'data:image/jpeg;base64,' + await encoded('public/cinema.jpg');
 const html = (await text('public/index.html'))
+  .replaceAll('"flycut.svg"', '"' + emblem + '"')
+  .replace('"cinema.jpg"', '"' + cinema + '"')
   .replace(
     '<link rel="stylesheet" href="style.css" />',
-    () => '<link rel="icon" href="data:,"><style>' + css + '</style>',
+    () => '<style>' + css + '</style>',
   )
   .replace('<body data-hosted="false">', '<body data-hosted="false" data-gateway="false">')
   .replace(/    <script src="commands\.js"[\s\S]*?<\/body>/, () => {

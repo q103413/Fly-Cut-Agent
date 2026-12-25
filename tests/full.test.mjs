@@ -100,7 +100,26 @@ test(
       }
       throw Error('超时');
     }
-    assert.equal((await fetch(url + '/')).status, 200);
+    const home = await fetch(url + '/');
+    assert.equal(home.status, 200);
+    const scripts = Array.from((await home.text()).matchAll(/<script src="([^"]+)"/g), m => m[1]);
+    assert(scripts.includes('catalog.js') && scripts.indexOf('catalog.js') < scripts.indexOf('app.js'));
+    assert(scripts.indexOf('dialogue.js') > scripts.indexOf('app.js'));
+    assert(scripts.includes('home.js'));
+    for (const [name, mime] of [['flycut.svg', 'image/svg+xml'], ['cinema.jpg', 'image/jpeg']]) {
+      const asset = await fetch(url + '/' + name, { method: 'HEAD' });
+      assert.equal(asset.status, 200, name);
+      assert.equal(asset.headers.get('content-type'), mime);
+      assert(Number(asset.headers.get('content-length')) > 0);
+    }
+    for (const src of scripts) {
+      const script = await fetch(new URL(src, url));
+      assert.equal(script.status, 200, src);
+      assert.match(script.headers.get('content-type'), /javascript/, src);
+      assert((await script.text()).length > 0, src);
+    }
+    for (const src of ['missing.js', '.env', 'public/app.js', 'server.mjs', 'package.json'])
+      assert.equal((await fetch(url + '/' + src)).status, 404, src);
     assert.equal((await fetch(url + '/api/plan', { method: 'POST', body: '{}' })).status, 400);
     assert.equal(
       (await fetch(url + '/api/works', { headers: { Origin: 'https://example.org' } })).status,
@@ -127,8 +146,26 @@ test(
     const preset = await run('plan', conf);
     assert.equal(preset.width, 720);
     assert(preset.clips.length > 0);
+    const neon = await run('plan', { ...conf, choice: 6 });
+    assert.equal(neon.title, '霓虹街头');
+    assert(neon.clips.length && neon.clips.every(c => c.post === 'neon'));
+    const beat = await run('plan', {
+      ...conf, mode: 1, choice: 4, ids: ['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6'],
+    });
+    assert.equal(beat.referenceShots.length, 7);
+    assert.equal(beat.musicTrack, 'rush');
+    assert.equal(beat.musicEnabled, false);
+    const track = await fetch(url + '/bgm-rush.mp3', { headers: { Range: 'bytes=0-15' } });
+    assert.equal(track.status, 206);
+    assert.equal(track.headers.get('content-type'), 'audio/mpeg');
+    await track.arrayBuffer();
+    assert(beat.clips.every(c => c.post === 'blast'));
+    assert.equal(Math.round(beat.clips.reduce((sum, c) => sum + c.duration, 0) * 25), 120);
+    await assert.rejects(run('plan', { ...conf, choice: 12 }), /场景/);
+    await assert.rejects(run('plan', { ...conf, mode: 1, choice: 9 }), /场景/);
+    await assert.rejects(api('reel', { ...neon, clips: [{ ...neon.clips[0], post: 'fake' }] }), /后期/);
     const hot = await run('plan', { ...conf, mode: 1 });
-    const own = await run('plan', { ...conf, mode: 2, ref: r.id });
+    const own = await run('plan', { ...conf, mode: 2, ref: r.id, musicTrack: 'lemon', musicVolume: 42, musicEnabled: true });
     assert.deepEqual(hot.clips, own.clips);
     assert.equal(own.clips.length, 4);
     assert(own.clips.every((c) => c.id !== r.id));
@@ -185,7 +222,11 @@ test(
     assert.equal(+stream.nb_frames, Math.round(plan.clips.reduce((s, c) => s + c.duration, 0) * 25));
     console.log('MP4', stream, 'OpenReel', edit.version);
     if (process.env.FLYCUT_TEST_EXPORT) await writeFile(process.env.FLYCUT_TEST_EXPORT, mp4);
-    assert.equal((await api('works')).length, 1);
+    const saved = await api('works');
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].musicEnabled, true);
+    assert.equal(saved[0].musicTrack, 'lemon');
+    assert.equal(saved[0].musicVolume, 42);
     await api('clear', {});
     assert.equal((await api('refs')).length, 0);
     assert.equal((await api('works')).length, 1);

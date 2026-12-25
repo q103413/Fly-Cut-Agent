@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 const ctx = vm.createContext({ structuredClone });
+vm.runInContext(readFileSync('public/catalog.js', 'utf8'), ctx);
 vm.runInContext(readFileSync('public/commands.js', 'utf8'), ctx);
 const p = {
   media: [
@@ -22,6 +23,19 @@ test('local edit instructions update a draft in order', () => {
   assert.equal(p.clips[0].id, 1);
   assert.equal(ctx.changePlan(q, '第1段改成1.2秒').clips[0].duration, 1.2);
   assert.equal(ctx.changePlan(p, '删除第2段').clips.length, 1);
+});
+test('audio commands switch music and original tracks independently', () => {
+  const a = ctx.changePlan(p, '关闭原声，配乐换成山月回响，背景音乐音量调到30%');
+  assert.equal(a.musicTrack, 'silk');
+  assert.equal(a.musicVolume, 30);
+  assert.ok(a.muted && a.musicEnabled);
+  assert.equal(ctx.changePlan(a, '打开原声').musicEnabled, true);
+  assert.equal(ctx.changePlan(a, '关闭配乐').muted, true);
+  assert.equal(ctx.changePlan(a, '静音').musicEnabled, false);
+  assert.equal(ctx.dialogueIntent('关闭原声').sound.muted, true);
+  assert.equal(ctx.dialogueIntent('不要背景音乐', { editing: true }).type, 'edit');
+  assert.equal(ctx.dialogueIntent('背景音乐音量调到 30%').sound.musicVolume, 30);
+  assert.throws(() => ctx.changePlan(a, '配乐音量调到101%'));
 });
 test('invalid changes do not edit the original timeline', () => {
   assert.throws(() => ctx.changePlan(p, '删除第2段，删除第1段'));
@@ -66,4 +80,45 @@ test('Mandarin follow-up targets one shot and keeps the rest intact', () => {
   assert.equal(ctx.dialogueIntent('删除', state).type, 'askShot');
   assert.equal(ctx.dialogueIntent('删除第十二个镜头', state).text, '删除第12段');
   assert.throws(() => ctx.changePlan(p, ctx.dialogueIntent('删除第十二个镜头', state).text));
+});
+
+test('spoken requests add reversible real effects while preserving four shots and 5.60 seconds', () => {
+  const edit = { editing: true, count: 4 };
+  const base = { ...p, clips: Array.from({ length: 4 }, (_, i) =>
+    ({ id: 1 + i % 2, start: 0, duration: 1.4, effect: 'cut' })) };
+  const snapshot = structuredClone(base);
+  const op = ctx.dialogueIntent('增加炫酷特效特效', edit);
+  assert.equal(op.type, 'edit');
+  const q = ctx.changePlan(base, op.text);
+  assert.deepEqual(q.clips.map(c => c.post), ['neon', 'blast', 'embers', 'neon']);
+  assert.deepEqual(q.clips.map(c => c.effect), ['zoom', 'whip', 'spin', 'fly']);
+  assert.deepEqual(q.clips.map(({ id, start, duration }) => [id, start, duration]),
+    base.clips.map(c => [c.id, c.start, c.duration]));
+  assert.deepEqual(base, snapshot);
+  assert.deepEqual(ctx.changePlan(base, ctx.dialogueIntent('把特效拉满', edit).text), q);
+  const less = ctx.changePlan(q, '删除第2镜的爆破粒子');
+  assert.equal(less.clips.length, 4);
+  assert.equal(less.clips[1].post, 'none');
+  assert.equal(less.clips[1].effect, 'whip');
+  assert.deepEqual(less.clips[0], q.clips[0]);
+  const clean = ctx.changePlan(q, '去掉全片特效');
+  assert(clean.clips.every(c => c.post === 'none' && c.effect === 'cut'));
+  assert.equal(ctx.dialogueIntent('我不想增加炫酷特效', edit).type, 'no');
+  assert.equal(ctx.dialogueIntent('为什么未识别增加炫酷特效', edit).type, 'help');
+});
+
+test('style names select the right preset without overwriting their post effects', () => {
+  const { scenes, hits, covers } = ctx.FlyCutCatalog;
+  assert.equal(scenes.length, 12);
+  assert.equal(hits.length, 9);
+  covers.forEach(({ name, cover }, index) => {
+    assert.equal(cover, index);
+    const op = ctx.dialogueIntent('选择' + name);
+    assert.equal(op.scene, cover, name);
+    assert.equal(op.post, '', name);
+  });
+  for (const hit of hits.filter(h => h.frames))
+    assert.equal(hit.frames.reduce((a,b) => a+b), Math.round(hit.seconds * 25));
+  assert.equal(ctx.dialogueIntent('选择高燃卡点加飞雪').post, 'snow');
+  assert.equal(ctx.dialogueIntent('增加炫酷特效特效').post, 'combo');
 });
