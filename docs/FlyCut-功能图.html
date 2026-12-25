@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlyCut 飞剪 · AI 剪同款功能图与 30 秒消耗</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#fff8f2;background:#101014;font:20px/1.55 "Microsoft YaHei","PingFang SC",sans-serif}
+main{max-width:1120px;margin:auto;background:#101014}
+#flow{padding:36px 44px 28px}
+header{border-radius:24px;background:linear-gradient(90deg,#151114 4%,#171116eb 27%,#18101455 58%,transparent),url(../public/studio.jpg) center 51%/cover;padding:32px 34px;border:1px solid #503327}
+header b{color:#ffb976;letter-spacing:2px;font-size:18px;display:flex;align-items:center;gap:12px}
+header img{width:25px}
+h1,h2,h3,p{margin:0}
+h1{font-size:54px;line-height:1.2;letter-spacing:1px;margin:12px 0}
+h2{font-size:28px;display:flex;align-items:center;gap:15px;font-weight:650}
+h3{font-size:24px;margin-bottom:6px}
+p{color:#ddd5d2;font-size:19px}
+header p{color:#fff3e5;font-size:21px}
+small{font-size:17px;color:#bfb7b3}
+h2 small{margin-left:auto;font-weight:400}
+em{font:700 19px/1 "Segoe UI",sans-serif;font-style:normal;letter-spacing:1px;color:#ffac67}
+#start{margin:25px 0 15px}
+.choices{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+article{border:1px solid #413b3b;border-radius:18px;background:#1b1a1f;overflow:hidden}
+article:first-child{background:linear-gradient(135deg,#3d251b,#221b1b);border-color:#de854e}
+.cover{position:relative;height:123px}
+.cover img{height:100%;width:100%;object-fit:cover}
+.cover span{position:absolute;bottom:10px;left:12px;font-size:16px;font-weight:bold;letter-spacing:.4px;padding:4px 10px;background:#151115dc;border-radius:6px}
+article:first-child span{background:#ffac68;color:#201009}
+.desc{padding:14px 18px 16px}
+.desc p{font-size:18px}
+.join{display:block;width:100%;height:44px}
+.step{display:grid;position:relative;grid-template-columns:48px 1fr 36%;gap:13px;align-items:center;padding:21px 25px;border:1px solid #38343a;border-radius:17px;margin-bottom:21px;background:linear-gradient(105deg,#221d1e,#19191e)}
+.step em{align-self:start;margin-top:8px}
+.step p{font-size:18px}
+.step:not(.last)::after{content:"";position:absolute;left:50%;top:100%;height:22px;border-left:2px solid #ca7950}
+.step:not(.last)::before{content:"";position:absolute;left:calc(50% - 4px);bottom:-17px;width:8px;height:8px;border:solid #ffa969;border-width:0 2px 2px 0;transform:rotate(45deg);z-index:1}
+.photos{display:flex;gap:5px;align-items:center}
+.photos img{width:calc(25% - 4px);height:76px;object-fit:cover;border-radius:7px}
+.timeline{display:grid;grid-template-columns:auto 1fr 47px;align-items:center;gap:12px;font-size:17px;font-variant-numeric:tabular-nums}
+.timeline div{display:grid;grid-template-columns:50fr 40fr 60fr 50fr;gap:4px}
+.timeline i{height:17px;border-radius:3px;background:#ffb477}
+.timeline div:nth-of-type(2) i{background:#7bcebe}
+.dialogue{background:#2a2424;border-left:3px solid #f5a15d;padding:12px 18px;border-radius:0 10px 10px 0;font-size:18px}
+.dialogue b{color:#ffbb84;display:block;margin-bottom:3px}
+.export{display:flex;gap:10px;align-items:center;justify-content:space-evenly;background:#272428;padding:14px;border-radius:12px;font-size:18px}
+.export b{color:#ffba81}
+.tip{display:flex;gap:20px;justify-content:space-between;font-size:17px;align-items:center;color:#c3bdbb}
+.tip strong{color:#fbc398}
+#cost{padding:6px 44px 32px}
+#cost h2{border-top:1px solid #51403a;padding:24px 0 16px}
+table{border-collapse:collapse;width:100%;background:#1c1b20;font-size:19px;border-radius:14px;overflow:hidden}
+td,th{padding:11px 21px;text-align:left;border-bottom:1px solid #38353a}
+th{font-weight:500;background:#292428;font-size:17px;color:#e6dcd5}
+td:last-child,th:last-child{text-align:right;white-space:nowrap}
+td:last-child{font-weight:650;font-variant-numeric:tabular-nums}
+.recommended{color:#ffbd81;background:#40291e;font-weight:600}
+.route{margin:18px 0 12px;padding:17px 22px;background:linear-gradient(105deg,#3e291e,#221b1b);border:1px solid #874c2f;border-radius:14px}
+.route h3{font-size:21px;color:#ffb272;display:flex;justify-content:space-between}
+.route div{display:flex;gap:12px;justify-content:space-between;align-items:center}
+.route i{color:#ffad6b;font-style:normal}
+#cost small{display:block}
+@media(max-width:960px){
+ #flow,#cost{padding:18px}
+ .step{grid-template-columns:32px 1fr;gap:10px;padding:16px}
+ .step>:last-child{grid-column:2}
+ .choices{gap:10px}.desc{padding:10px}.desc p,td,th,small,h2 small,.tip{font-size:15px}
+ .route div,.tip,h2,.route h3{flex-wrap:wrap}
+}
+@media(max-width:650px){
+ header{padding:20px}h1{font-size:34px}h2{font-size:23px}h3{font-size:20px}
+ header p,.step p,.route div,.dialogue{font-size:16px}
+ .choices{grid-template-columns:1fr}
+ article{display:grid;grid-template-columns:30% 1fr}
+ .cover{height:100%}.cover span{font-size:13px;left:5px;padding:4px}
+ .step>:last-child{grid-column:1/-1}
+ td,th{white-space:normal!important;padding:8px}
+ .route div{display:grid;gap:3px}.route i{transform:rotate(90deg);width:20px}
+ .route h3{font-size:18px}
+ .tip{gap:5px}h2 small{margin-left:0}
+ .export{font-size:15px}
+}
+</style>
+<main>
+<div id="flow">
+<header>
+  <b><img src="../public/flycut.svg" alt="">FLYCUT 飞剪　/　网页版功能图</b>
+  <h1>AI 剪同款</h1>
+  <p>选一条喜欢的视频，用你的素材剪出同款节奏。</p>
+</header>
+<h2 id="start"><em>01</em>选择参考<small>三种入口，任选一种</small></h2>
+<div class="choices">
+  <article><div class="cover"><img src="../public/6.jpg" alt="追浪假期"><span>默认入口</span></div>
+    <div class="desc"><h3>热门爆款</h3><p>21 条内置精选，按 7 类筛选。<br>悬停预览、放大播放、收藏。</p></div></article>
+  <article><div class="cover"><img src="../public/17.jpg" alt="落日电影"><span>自选视频</span></div>
+    <div class="desc"><h3>上传同款</h3><p>分析前 60 秒，最多 36 镜。<br>查看切点、转场和素材建议。</p></div></article>
+  <article><div class="cover"><img src="../public/3.jpg" alt="美食探店"><span>无需参考片</span></div>
+    <div class="desc"><h3>常用场景</h3><p>旅行、美食、产品等 12 个场景。<br>按场景和素材自动安排节奏。</p></div></article>
+</div>
+<svg class="join" viewBox="0 0 1032 44" preserveAspectRatio="none" aria-hidden="true"><path d="M166 0V12Q166 19 175 19H857Q866 19 866 12V0M516 0V42M510 33L516 40L522 33" fill="none" stroke="#ec9c60" stroke-width="2"/></svg>
+<div class="step"><em>02</em><div><h3>添加我的素材</h3><p>拖入视频或图片，每次最多 24 个文件。<br>按需填写剪辑要求，模型与参数收在「更多设置」。</p></div>
+  <div class="photos"><img src="../public/0.jpg" alt=""><img src="../public/1.jpg" alt=""><img src="../public/2.jpg" alt=""><img src="../public/4.jpg" alt=""></div></div>
+<div class="step"><em>03</em><div><h3>一键 AI 剪同款</h3><p>按画面、运动和时长选片，对照参考与初剪切点。<br>素材不够或图片重复时，暂停自动合成并提示。</p></div>
+  <div class="timeline">参考<div><i></i><i></i><i></i><i></i></div>8.0s<span>初剪</span><div><i></i><i></i><i></i><i></i></div>8.0s</div></div>
+<div class="step"><em>04</em><div><h3>对话精修</h3><p>锁定满意的镜头，等长替换或重排其余画面。<br>可调整转场、原声、配乐，按音乐重音微调切点。</p></div>
+  <div class="dialogue"><b>试试分两次说</b>“锁定第一镜”　“第二镜换一个”</div></div>
+<div class="step last"><em>05</em><div><h3>导出成片，留住节奏</h3><p>下载视频和 OpenReel 工程，另存原始素材。<br>在「上传同款」复用个人模板，换一批素材再剪。</p></div>
+  <div class="export"><b>MP4 / WebM</b><span>工程</span><span>节奏模板</span></div></div>
+<div class="tip"><span><strong>浏览器版</strong>　本地处理，关闭页面前下载成片</span><span><strong>个人模板</strong>　仅在当前浏览器保存名称、切点、转场和比例</span></div>
+</div>
+<div id="cost">
+<h2>剪一条 30 秒视频消耗多少？<small>使用自有素材，每项操作各一次</small></h2>
+<table>
+<thead><tr><th>剪辑方式</th><th>合计（本机测试点）</th></tr></thead>
+<tbody>
+<tr><td>内置剪辑，按参考片节奏选片</td><td>0 点</td></tr>
+<tr><td>大模型按文字和镜头参数编排</td><td>40 点</td></tr>
+<tr class="recommended"><td>大模型看缩略图编排，使用内置配乐</td><td>80 点</td></tr>
+<tr><td>看图编排 + AI 旁白（约 120 字）</td><td>120 点</td></tr>
+<tr><td>看图编排 + AI 旁白 + 生成配乐</td><td>海螺 220 点 / Suno 240 点</td></tr>
+</tbody></table>
+<div class="route"><h3>最推荐的路线<span>1 次看图编排 · 80 点</span></h3>
+<div>选择参考<i>→</i>添加自有素材<i>→</i>本地分析<i>→</i>大模型看图选片<i>→</i>内置配乐合成导出</div></div>
+<small>编排按调用次数计点，旁白按字数计点。AI 旁白和生成配乐需本机服务支持。以上不含生成画面和重试。</small>
+<small>测试点不等于人民币，实际费用以服务商账单为准。默认使用内置剪辑，只有主动勾选才发送缩略图。</small>
+</div>
+</main>
+</html>

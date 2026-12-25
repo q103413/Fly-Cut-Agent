@@ -110,7 +110,7 @@ test('spoken requests add reversible real effects while preserving four shots an
 test('style names select the right preset without overwriting their post effects', () => {
   const { scenes, hits, covers } = ctx.FlyCutCatalog;
   assert.equal(scenes.length, 12);
-  assert.equal(hits.length, 9);
+  assert.equal(hits.length, 21);
   covers.forEach(({ name, cover }, index) => {
     assert.equal(cover, index);
     const op = ctx.dialogueIntent('选择' + name);
@@ -121,4 +121,14 @@ test('style names select the right preset without overwriting their post effects
     assert.equal(hit.frames.reduce((a,b) => a+b), Math.round(hit.seconds * 25));
   assert.equal(ctx.dialogueIntent('选择高燃卡点加飞雪').post, 'snow');
   assert.equal(ctx.dialogueIntent('增加炫酷特效特效').post, 'combo');
+});
+
+test('new reference vocabulary and reversible shot locks', () => {
+  assert.equal(ctx.dialogueIntent('上传同款').reference,true);
+  assert.equal(ctx.dialogueIntent('一键剪同款').start,true);
+  const op = ctx.dialogueIntent('锁定第二镜',{editing:true,count:2});
+  const next = ctx.changePlan(p, op.text);
+  assert.equal(next.clips[1].locked,true);
+  assert.equal(p.clips[1].locked,undefined);
+  assert.equal(ctx.changePlan(next,'解锁第二镜').clips[1].locked,false);
 });

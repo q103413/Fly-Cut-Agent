@@ -75,7 +75,7 @@
     const slot = home ? $('talkHome') : dlg.querySelector('.talk-slot') || dlg;
     slot.append(root);
     input.placeholder = jobID === 'preview' ? '说「下一个动效」或「停止预演」' :
-      view === 'editor' ? '试试「增加炫酷特效」或「第2镜加爆破粒子」' :
+      view === 'editor' ? '试试「锁定第一镜」或「第二镜换一个」' :
       view === 'movie' ? '说「播放」「继续精修」或「下载成片」' :
       view === 'progress' ? '可以问进度，或说「取消任务」' : example();
     if (view === 'progress') { pending = null; status.hidden = true; expand(false); }
@@ -122,7 +122,7 @@
     }
     if (op.ratio) $('ratio').value = op.ratio;
     if (op.limit) $('lengths').value = op.limit;
-    if (op.fx === 'match' && !tab) return say('请先选热门爆款或上传参考片。');
+    if (op.fx === 'match' && !tab) return say('请先选热门爆款或上传同款。');
     if (op.fx) {
       $('fx').value = op.fx;
       $('fx').onchange();
@@ -131,10 +131,11 @@
       $('post').value = op.post;
       refreshPost();
     }
-    const style = activeStyle()?.name || '上传参考';
-    const note = style + ' · ' + $('ratio').value + ' · ' + assets.length + ' 个素材' +
+    sameCut.summary();
+    const style = activeStyle()?.name || sameCut.template()?.name || '上传同款';
+    const note = style + ' · ' + sameCut.ratio() + ' · ' + assets.length + ' 个素材' +
       (op.post ? ' · ' + $('post').selectedOptions[0].text : '');
-    if (tab === 2 && !ref) return selectFiles(true);
+    if (tab === 2 && !ref && !sameCut.template()) return selectFiles(true);
     if (!op.start) return say(note + '。可以继续设置或说“开始剪辑”。');
     if (!assets.length) return ask('还没有素材。要用示例素材开始剪辑吗？', () => {
       demo(); configure(op, raw);
@@ -174,21 +175,19 @@
     }
     let next;
     if (op.type === 'replace') {
-      const shot = draft.clips[op.target - 1];
-      const used = new Set(draft.clips.map((c) => c.id));
-      const other = draft.media.find((m) => !used.has(m.id) && m.sourceDuration >= shot.duration);
-      if (!other) return say('当前方案没有够长且未使用的备选素材，已保留原镜头。');
       next = structuredClone(draft);
-      Object.assign(next.clips[op.target - 1], { id: other.id, start: 0, reason: '对话换镜' });
+      if (!swapSource(next,op.target - 1)) return say('这镜已锁定或没有可用的等长素材，已保留原画面。');
     } else next = changePlan(draft, op.text);
     const sameShots = op.type === 'edit' && next.clips.length === draft.clips.length &&
       next.clips.every((c, i) => c.id === draft.clips[i].id);
     const postChanged = sameShots && next.clips.some((c,i) => c.post !== draft.clips[i].post);
     const fxEdit = postChanged || (sameShots && next.clips.some((c,i) => c.effect !== draft.clips[i].effect));
-    alter(() => { draft = next; });
+    if (!alter(() => { draft = next; })) return say('有镜头已锁定，修改未应用。');
     focus = op.target || 0;
     const clip = draft.clips[focus - 1];
     if (clip) $('shot' + (focus - 1)).scrollIntoView({ block: 'nearest' });
+    if (op.type === 'edit' && /解锁|锁定|固定/.test(op.text) && clip)
+      return say('第 ' + focus + ' 镜已' + (clip.locked ? '锁定' : '解锁') + '。');
     if (op.type === 'edit' && soundChange(op.text))
       return say('已调整声音。' + soundDesk.summary(draft) + '。可说“撤销”。');
     if (fxEdit) {
@@ -224,7 +223,7 @@
       ask('建议调整 ' + preview.length + ' 镜。' + preview.slice(0, 4).join('，') +
         (preview.length > 4 ? ' 等。' : '。') + '应用后共 ' + total(next) + ' 秒。', () => {
         if (!fresh()) return say('方案或模型已变更，已忽略上次建议。');
-        alter(() => { draft = next; });
+        if (!alter(() => { draft = next; })) return say('有镜头已锁定，修改未应用。');
         focus = response.changes.length === 1 ? response.changes[0].index : 0;
         say('已应用精修建议。' + summary() + '。可以说“撤销”。');
       });

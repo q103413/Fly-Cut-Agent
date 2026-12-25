@@ -21,7 +21,7 @@ FlyCut 选取 portable-project.ts 及构建时关联的 TypeScript 源码。可�
 - [TensorFlow.js](https://github.com/tensorflow/tfjs) 4.22.0，随附 Apache 2.0 及 vendor/net.cjs.LEGAL.txt。推理入口可用 npm run build:model 重建。
 - [MobileNet v1 0.25/224](https://storage.googleapis.com/tfjs-models/tfjs/mobilenet_v1_0.25_224/model.json) 取自 TensorFlow.js 模型存储。保留模型架构和权重，将原始 55 个权重分片按清单顺序合并成 models/weights.bin。仅使用全局平均池化特征。
 - [Node.js](https://nodejs.org/) 与 [FFmpeg](https://ffmpeg.org/) 通过本地进程运行。Windows x64 首次启动时如有缺失，从官方 Node.js 发行目录及 [GyanD 构建](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) 下载。地址、固定版本和 SHA-256 均见 setup/Tools.ps1。压缩包内不分发两者的可执行程序。
-- public 下的九张示例图片由 AI 为本项目生成，三条无声样片由 FFmpeg 使用这些图片制作。
+- public 下的 21 条内置样片均为项目素材制作的无声短片。其中 r9 至 r20 用原有示例图按镜头表制作，可运行 `node setup/build-samples.mjs` 重建这 12 条视频及 21.jpg 至 32.jpg 封面。
 
 ## 免安装浏览器版
 

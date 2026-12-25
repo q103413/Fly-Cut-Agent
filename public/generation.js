@@ -461,7 +461,6 @@ function openGenerator(requested = 'muse', description = '') {
   refresh();
 }
 if (!pageEngine && !hosted && !publicDemo) {
-  $('makeMedia').hidden = false;
   $('makeMedia').onclick = () => openGenerator();
   const entry = new URLSearchParams(location.search).get('generate');
   if (['image','video'].includes(entry)) {

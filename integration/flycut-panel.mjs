@@ -3,7 +3,7 @@ export const flycutAgent = Object.freeze({
   id: 'flycut',
   name: 'AI 剪辑',
   category: '视频',
-  description: '上传素材，按场景、热门爆款或参考视频剪出短片',
+  description: '选热门爆款、上传同款或使用常用场景，用自己的素材剪出同款节奏',
   cover: new URL('./studio.jpg', import.meta.url).href,
   url: new URL('./index.html', import.meta.url).href,
 });

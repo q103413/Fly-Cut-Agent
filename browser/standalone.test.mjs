@@ -9,7 +9,7 @@ test('Standalone page embeds all code, model weights and example media', async (
   assert(html.includes('data-gateway="false"'));
   assert(!/<script[^>]+src=|<link[^>]+stylesheet/i.test(html));
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-  assert.equal(scripts.length, 13);
+  assert.equal(scripts.length, 14);
   assert(html.includes('id="recentProjects"'));
   assert(html.includes('function planningProgress(media,'));
   assert(html.includes('function planningLights(canvas)'));
@@ -28,7 +28,7 @@ test('Standalone page embeds all code, model weights and example media', async (
   for (const [, script] of scripts) new Script(script);
   const data = JSON.parse(html.match(/id="flycut-data">([^<]+)<\/script>/)[1]);
   assert.deepEqual(Buffer.from(data.weights, 'base64'), await readFile('models/weights.bin'));
-  assert.equal(Object.keys(data.examples).length, 36);
+  assert.equal(Object.keys(data.examples).length, 60);
   assert.equal(Object.keys(data.music).length, 5);
   for (const [key, file] of Object.entries(data.music))
     assert.deepEqual(Buffer.from(file, 'base64'), await readFile('public/bgm-' + key + '.mp3'));

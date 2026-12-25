@@ -95,7 +95,7 @@ export async function inspect(path, id, name, size, thumb) {
 async function describe(m, cache, reference = false, signal) {
   const builtIn = reference && /^r\d+$/.test(m.id);
   const cutSheet = builtIn && hits[Number(m.id.slice(1))]?.frames;
-  const file = m.id + (cutSheet ? '-ref4' : reference ? '-ref3' : '-src2') + '.features';
+  const file = m.id + (cutSheet ? '-ref4' : reference ? '-ref3' : '-src3') + '.features';
   if (builtIn) {
     try {
       return JSON.parse(await readFile(join(root, 'models', file), 'utf8'));

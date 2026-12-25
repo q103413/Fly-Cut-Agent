@@ -64,9 +64,11 @@ const soundDesk = (() => {
     });
   }
   // Built-in samples have no audio stream. The separate score follows the preview controls.
-  function sample(video) {
+  function sample(video, style) {
     function sync() {
-      if (!video.paused && home().musicEnabled) play(home(), null, video);
+      const score = home();
+      if (style && !choices.musicTrack && !score.musicId) score.musicTrack = recommendMusic(style);
+      if (!video.paused && score.musicEnabled) play(score, null, video);
       else if (listening?.video === video) stop();
     }
     video.onplay = video.onpause = video.onseeked = sync;

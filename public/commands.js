@@ -57,6 +57,10 @@ function changePlan(plan, input) {
           : null;
     if (i !== null && !p.clips[i]) throw Error('找不到对应镜头，请检查序号');
     const list = i === null ? p.clips : [p.clips[i]];
+    if (/^(?:锁定|解锁|固定)第\d+(?:个)?(?:镜头|段|镜)$|^第\d+(?:个)?(?:镜头|段|镜)(?:锁定|解锁|固定)$/.test(s)) {
+      p.clips[i].locked = !s.includes('解锁');
+      continue;
+    }
     const sound = soundChange(s);
     if (sound) {
       Object.assign(p, sound);
@@ -193,8 +197,8 @@ function dialogueIntent(input, state = {}) {
   if (/^(?:下载|保存)(?:成片|影片|视频|mp4)$/i.test(s)) return { type: 'download' };
   if (/^(?:确认|开始|现在|直接)?(?:并)?(?:合成|渲染|导出|生成成片|出片)(?:视频|影片|成片|吧|mp4)?$/i.test(s))
     return { type: 'render', confirm: s.startsWith('确认') };
-  if (/^(?:上传|选择|添加|导入|打开)(?:我的|本地)?(?:素材|视频|图片|文件|参考片|参考视频|参考素材)$/.test(s))
-    return { type: 'upload', reference: s.includes('参考') };
+  if (/^(?:上传|选择|添加|导入|打开)(?:我的|本地)?(?:素材|视频|图片|文件|同款|同款视频|参考片|参考视频|参考素材)$/.test(s))
+    return { type: 'upload', reference: /参考|同款/.test(s) };
   if (/^(?:选用|使用|切换到|切换|换成|选择|用)(?:模型)?(?:内置剪辑|内置模型|第\d+个模型)$/.test(s))
     return { type: 'model', index: +(s.match(/\d+/)?.[0] || 0) };
   if (editing && !/重新剪|重新生成|重剪/.test(s)) {
@@ -229,7 +233,7 @@ function dialogueIntent(input, state = {}) {
   }
   const scenes = [/旅行|旅游|旅拍/, /极限|运动|体育/, /日常|生活|记录|vlog/i, /美食|探店/, /城市|夜景/, /产品|广告|商品/, /追浪|假期/, /极速|狂飙/, /夏日|派对/];
   let scene = scenes.findIndex((pattern) => pattern.test(s));
-  const exact = globalThis.FlyCutCatalog?.covers.find(item => s.includes(item.name));
+  const exact = globalThis.FlyCutCatalog?.covers.find(item => s.includes(spokenText(item.name)));
   if (exact) scene = exact.cover;
   if (scene < 0 && /热门|内置参考/.test(s)) scene = 6;
   const ratio = /竖屏|竖版|9:16/.test(s) ? '9:16' : /横屏|横版|16:9/.test(s) ? '16:9' :
@@ -238,10 +242,10 @@ function dialogueIntent(input, state = {}) {
     /淡入|淡化/.test(s) ? 'fade' : /飞入/.test(s) ? 'fly' : /旋转/.test(s) ? 'spin' :
     /推近/.test(s) ? 'zoom' : /甩镜/.test(s) ? 'whip' : '';
   const sample = /示例|样例|演示素材/.test(s);
-  const reference = /上传的参考|我的参考|按参考片|用参考视频/.test(s);
+  const reference = /上传的?同款|上传的参考|我的参考|按参考片|用参考视频/.test(s);
   const limit = s.match(/(\d+(?:\.\d+)?)秒/)?.[1];
-  const start = /剪辑|试剪|开剪|剪1|剪个|剪成|帮我剪|生成|开始|重剪|重新剪|做1|做个/.test(s);
-  const extras = exact ? s.replace(exact.name, '') : s;
+  const start = /剪辑|试剪|剪同款|开剪|剪1|剪个|剪成|帮我剪|生成|开始|重剪|重新剪|做1|做个/.test(s);
+  const extras = exact ? s.replace(spokenText(exact.name), '') : s;
   const post = /不要特效|无特效|去掉特效|无后期/.test(extras) ? 'none' :
     namedPost(extras) || (wantsCombo(extras) ? 'combo' : '');
   if (scene >= 0 || sample || ratio || limit || fx || start || reference || post)

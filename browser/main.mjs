@@ -22,7 +22,7 @@ function start(action, draft) {
       let result;
       if (action === 'plan') {
         result = await plan(draft, getMedia, null, progress, signal, { assist });
-        if (draft.mode === 2) {
+        if (draft.mode === 2 && !draft.template && !draft.analyzeOnly) {
           const ref = await getMedia(draft.ref);
           const previous = references.get(ref.id);
           references.set(ref.id, { ...ref, uses: (previous?.uses || 0) + 1 });

@@ -32,3 +32,8 @@ Windows 部署步骤
 • 查找站点密码仅在私密 root 终端执行以下命令。不要发出结果或截图。
   cat "/opt/flycut-hk/releases/$(cat /opt/flycut-hk/active)/web-password"
 • 操作记录在 /opt/flycut-hk/releases/<版本>/changed.tsv，证书在 /opt/flycut-hk/certificates/，恢复脚本在 /opt/flycut-hk/rollback.sh。
+
+新版剪同款验收
+首页按「热门爆款 → 上传同款 → 常用场景」排列，默认展示 21 条内置精选。
+在「热门爆款」选「追浪假期」，点「使用示例素材试剪」和「一键 AI 剪同款」，应得到 4 镜、8 秒的方案。确认合成并下载成片。
+模型、时长、比例与配乐在「更多设置」中。个人模板仅保存节奏、转场、比例和名称，同一浏览器可在「上传同款」中复用。

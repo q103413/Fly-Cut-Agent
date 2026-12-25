@@ -30,6 +30,12 @@ let modelProfiles = [];
 let localUsage, usageVersion = 0;
 function usageSummary() {
   const summary = $('usageSummary');
+  const selected = currentProfile();
+  $('estimate').textContent = !selected ? '内置剪辑 · 0 点' : localUsage ?
+    '预计 ' + ($('sendFrames').checked ? localUsage.weights.frames : localUsage.weights.text) + ' 本机测试点' :
+    '外部模型 · 按服务商计费';
+  $('promptHelp').textContent = selected ? '剪辑要求和镜头参数将发送给 ' + profileName(selected) +
+    ($('sendFrames').checked ? '，含缩略图' : '，不含画面') : '内置剪辑支持镜头、转场和声音短指令';
   if (!localUsage) return;
   const { today, daily, total, monthly, weights } = localUsage;
   const chat = currentProfile() ? ' · 本次编排 ' + ($('sendFrames').checked ? weights.frames : weights.text) + ' 点' : '';
@@ -56,7 +62,6 @@ async function refreshUsage() {
 }
 window.addEventListener('focus', refreshUsage);
 $('sendFrames').addEventListener('change', usageSummary);
-refreshUsage();
 const modelSelect = $('modelSelect');
 const profileName = (p) => {
   if (!p.model || p.linked) return p.label;
@@ -65,6 +70,8 @@ const profileName = (p) => {
   return label && label !== p.model ? label + ' · ' + p.model : p.model;
 };
 const currentProfile = () => modelProfiles.find((p) => p.id === modelSelect.value);
+usageSummary();
+refreshUsage();
 function displaySelection() {
   const p = currentProfile();
   $('modelOptions').hidden = !p;
@@ -97,6 +104,7 @@ function selectedAssistant() {
     frames: $('sendFrames').checked,
   };
   $('sendFrames').checked = false;
+  usageSummary();
   return assist;
 }
 function planningNotice(planning) {

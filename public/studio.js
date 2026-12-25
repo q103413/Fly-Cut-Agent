@@ -14,13 +14,13 @@ function revealSources() {
   $('sources').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 }
 $('heroImport').onclick = () => {
-  if (loading) return;
-  $('files').click();
-  revealSources();
+  mode(1);
+  $('looks').scrollIntoView({ block: 'start', behavior: 'smooth' });
 };
-$('studioDemo').onclick = () => {
-  if (!assets.length && !loading) demo();
-  revealSources();
+$('heroUpload').onclick = () => {
+  mode(2);
+  $('looks').scrollIntoView({ block: 'start' });
+  if (!ref && !sameCut.template() && !loading) $('reference').click();
 };
 
 // History belongs to the current runtime. Only request video metadata for the visible shelf.
@@ -30,8 +30,7 @@ function workCards(container, items, full = false) {
     const empty = $('emptyProjects').content.cloneNode(true);
     empty.querySelector('button').onclick = () => {
       closeBox();
-      if (!assets.length && !loading) demo();
-      $('sources').scrollIntoView({ block: 'start' });
+      $('looks').scrollIntoView({ block: 'start' });
     };
     container.append(empty);
     return;

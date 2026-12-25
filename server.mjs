@@ -79,7 +79,7 @@ if (publicDemo) {
       const cutoff = Date.now() - 2 * 60 * 60 * 1000;
       for (const dir of [media, works]) {
         for (const name of await readdir(dir)) {
-          if (!/^[a-f0-9]{32}(?:-ref3|-src2)?\.(src|jpg|json|features|mp4)$/.test(name)) continue;
+          if (!/^[a-f0-9]{32}(?:-ref3|-src[23])?\.(src|jpg|json|features|mp4)$/.test(name)) continue;
           const target = join(dir, name);
           if ((await stat(target)).mtimeMs < cutoff) await rm(target, { force: true });
         }
@@ -277,7 +277,7 @@ function job(action, body) {
         action === 'plan'
           ? await plan(body, getMedia, media, progress, controller.signal, models)
           : await compose(body, id, progress, controller.signal);
-      if (!publicDemo && action === 'plan' && body.mode === 2) await remember(body.ref);
+      if (!publicDemo && action === 'plan' && body.mode === 2 && !body.template && !body.analyzeOnly) await remember(body.ref);
       Object.assign(status, { done: true, result, value: 1 });
     } catch (e) {
       console.error(e.message);
@@ -434,7 +434,7 @@ const server = createServer(async (req, res) => {
         try {
           thumbs.clear();
           for (const f of await readdir(media))
-            if (/^(?:[a-f0-9]{32}|p\d{1,2}|r\d)(?:-ref[234]?|-src2?)?\.(src|jpg|json|features|ref)$/.test(f))
+            if (/^(?:[a-f0-9]{32}|p\d{1,2}|r\d{1,2})(?:-ref[234]?|-src[23]?)?\.(src|jpg|json|features|ref)$/.test(f))
               await rm(join(media, f), { force: true });
           return reply({ ok: true });
         } finally {

@@ -162,7 +162,7 @@ test(
     assert(beat.clips.every(c => c.post === 'blast'));
     assert.equal(Math.round(beat.clips.reduce((sum, c) => sum + c.duration, 0) * 25), 120);
     await assert.rejects(run('plan', { ...conf, choice: 12 }), /场景/);
-    await assert.rejects(run('plan', { ...conf, mode: 1, choice: 9 }), /场景/);
+    await assert.rejects(run('plan', { ...conf, mode: 1, choice: 21 }), /场景/);
     await assert.rejects(api('reel', { ...neon, clips: [{ ...neon.clips[0], post: 'fake' }] }), /后期/);
     const hot = await run('plan', { ...conf, mode: 1 });
     const own = await run('plan', { ...conf, mode: 2, ref: r.id, musicTrack: 'lemon', musicVolume: 42, musicEnabled: true });

@@ -20,9 +20,9 @@ globalThis.FlyCutCatalog = (() => {
     ['国风江湖', 14, '张弛', [2.16, .72, .6, 1.04, 2.6], .64, 'embers'],
   ].map(([name, cover, rhythm, times, motion, post = 'none']) => ({ name, cover, rhythm, times, motion, post }));
   const hits = [
-    ['追浪假期', 6, 8, '舒展慢切'],
-    ['极速狂飙', 7, 5, '极速切换'],
-    ['夏日派对', 8, 5.6, '轻快律动'],
+    ['追浪假期', 6, 8, '舒展慢切', 'none', [50,40,60,50], []],
+    ['极速狂飙', 7, 5, '极速切换', 'none', [20,15,25,20,15,30], []],
+    ['夏日派对', 8, 5.6, '轻快律动', 'none', [35,25,30,50], []],
     ['赛博疾速', 15, 6, '霓虹追光', 'neon', [18,22,20,26,15,16,33], [2,5]],
     ['高燃卡点', 16, 4.8, '强拍快切', 'blast', [20,12,16,12,20,12,28], [3]],
     ['落日电影', 17, 8.4, '温暖慢镜', 'film', [55,45,40,70], [1,3]],
@@ -30,6 +30,26 @@ globalThis.FlyCutCatalog = (() => {
     ['冰雪冲线', 19, 5.2, '加速冲刺', 'snow', [30,24,20,16,12,10,18], [2]],
     ['东方幻境', 20, 7.2, '古风起落', 'petals', [46,30,24,28,52], [1,4]],
   ].map(([name, cover, seconds, rhythm, post = 'none', frames, transitions]) => ({ name, cover, seconds, rhythm, post, frames, transitions }));
+  // Timings are in frames at 25 fps. New cuts reuse the project's original demo media.
+  const collections = [
+    ['山海公路', '旅行', '远景慢推', 'none', [0,13,6,17,0], [65,45,55,50,85], 'drift'],
+    ['燃动一刻', '运动', '快慢交替', 'none', [1,7,19,16,1,7,19,1], [26,14,18,14,30,16,20,62], 'rush'],
+    ['周末小记', '日常', '轻松叙事', 'none', [2,12,3,8,11,2], [45,35,30,35,40,65], 'lemon'],
+    ['街角寻味', '美食', '环境与特写', 'none', [3,4,3,2,3], [55,42,38,45,70], 'lemon'],
+    ['不夜之城', '电影感', '城市漫游', 'none', [4,9,15,10,4], [65,40,28,32,85], 'haze'],
+    ['新品亮相', '产品', '细节快切', 'none', [5,9,5,15,5], [40,16,24,16,54], 'drift'],
+    ['街头脉冲', '卡点', '等拍快切', 'none', [9,7,15,1,4,16,10,9], [20,20,20,20,20,20,20,40], 'rush'],
+    ['现场沸点', '卡点', '强弱交错', 'none', [10,16,8,10,18,16,10], [25,15,25,15,25,15,55], 'rush'],
+    ['人像日记', '电影感', '逆光人像', 'none', [11,17,2,18,11], [80,65,55,70,105], 'haze'],
+    ['毛球放假', '日常', '俏皮跳切', 'none', [12,2,12,0,12], [45,25,35,25,70], 'lemon'],
+    ['雪线之上', '旅行', '慢入快出', 'none', [13,0,19,1,13,19,13], [96,74,55,40,25,20,65], 'drift'],
+    ['山月入画', '电影感', '由缓入急', 'none', [14,20,13,14,18,20,14], [70,45,27,18,15,30,95], 'silk'],
+  ];
+  for (const [name, category, rhythm, post, sequence, frames, track] of collections) {
+    hits.push({ name, category, rhythm, cover: scenes.length + hits.length, frames, sequence, post, track,
+      seconds: frames.reduce((a, b) => a + b, 0) / 25, transitions: [] });
+  }
+  ['旅行','运动','日常','卡点','卡点','电影感','电影感','运动','电影感'].forEach((category,i) => { hits[i].category = category; });
   const music = {
     drift: '向风而行 · 旅行电子',
     rush: '超速脉冲 · 高燃运动',
@@ -61,7 +81,7 @@ globalThis.FlyCutCatalog = (() => {
     15: { track: 'rush', alt: 'silk', volume: 72, reason: '霓虹冷感配高频鼓点契合短切，备选国风弦乐营造东方赛博反差',
       style: '暗夜合成器波，136BPM，琶音器与工业鼓组，首秒霓虹电流脉冲切入，末段低音下潜收束。' },
   };
-  const recommendMusic = (style) => musicPicks[style?.cover]?.track || recommendations[style?.cover] || 'haze';
+  const recommendMusic = (style) => style?.track || musicPicks[style?.cover]?.track || recommendations[style?.cover] || 'haze';
   function soundSettings({ muted, musicEnabled, musicTrack = 'drift', musicVolume = 35, musicId, voiceId, voiceVolume = 85 }) {
     if (typeof musicTrack !== 'string' || !Object.hasOwn(music, musicTrack))
       throw Error('请从内置曲库选择背景音乐');

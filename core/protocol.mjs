@@ -7,7 +7,7 @@ export const system =
   '你是剪辑师。只返回一个合法 JSON 对象，格式为 {"clips":[{"index":1,"duration":1.2,"effect":"fly"}]}。' +
   '按最终顺序选取一个或多个候选镜头，每个 index 最多出现一次，index 必须是候选编号。' +
   'duration 是秒数，可省略使用候选原长。不得超过该候选可用时长和总时长限制。' +
-  'effect 只能是 fly、spin、cut、fade、zoom、whip，默认沿用指定转场。参考镜头只提示节奏和画面风格。' +
+  'effect 只能是 fly、spin、cut、fade、zoom、whip，默认沿用指定转场。lockRhythm 为 true 时严格按 reference 顺序输出同样数量的镜头，每镜时长等于对应的 seconds，只替换能容纳该时长的候选。' +
   '输入包含 soundtrack 时，额外返回同级 score 对象，按最终镜头长短、场景和短视频开场节奏从其 music 曲库选择。' +
   'score 的 track、alt 是两首不同曲目的键，volume 是 10 到 80 的整数，有原声时不超过 30。' +
   'score.reason 是 30 字内的中文推荐理由，score.style 为适合短视频开场与落点的原创纯音乐编曲描述，限 60 字，不引用现有歌曲。' +
@@ -71,7 +71,7 @@ function evenly(list, count) {
   return Array.from({ length: count }, (_, i) => Math.round((i * (list.length - 1)) / (count - 1)));
 }
 export async function material(
-  { candidates, slots, reference, scene, ratio, limit, initial, frame, soundtrack },
+  { candidates, slots, reference, scene, ratio, limit, initial, frame, soundtrack, lockRhythm },
   options,
   signal,
 ) {
@@ -80,6 +80,7 @@ export async function material(
     scene,
     ratio,
     limitSeconds: limit,
+    ...(lockRhythm ? { lockRhythm: true } : {}),
     soundtrack,
     instruction: text(options.prompt).slice(0, 600),
     originalOrder: Array.from({ length: initial }, (_, i) => i + 1),

@@ -56,7 +56,7 @@ const notices = [
 const css = (await text('public/style.css')) + '\n' + (await text('public/studio.css')) + '\n' + (await text('browser/browser.css'));
 const scripts = [
   bundle.outputFiles[0].text,
-  ...(await Promise.all(['commands', 'blast', 'arcade', 'flight-effects', 'composition', 'planning', 'sound', 'app', 'models', 'dialogue', 'studio', 'home'].map((name) => text('public/' + name + '.js')))),
+  ...(await Promise.all(['commands', 'blast', 'arcade', 'flight-effects', 'composition', 'planning', 'sound', 'references', 'app', 'models', 'dialogue', 'studio', 'home'].map((name) => text('public/' + name + '.js')))),
 ];
 const emblem = 'data:image/svg+xml;base64,' + await encoded('public/flycut.svg');
 const studio = 'data:image/jpeg;base64,' + await encoded('public/studio.jpg');

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#090a0f" />
-    <title>飞剪 FlyCut · 智能剪辑工作台</title>
+    <title>飞剪 FlyCut · AI 剪同款</title>
     <link rel="icon" href="flycut.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="studio.css" />
@@ -27,18 +27,26 @@
         </div>
         <div class="hero-copy">
           <div class="hero-sign"><img class="brand-wing" width="16" height="15" src="flycut.svg" alt=""> FlyCut AI</div>
-          <h1>智能剪辑</h1>
-          <p class="sub">上传视频和图片，选一个喜欢的风格。AI 帮你挑镜头、排节奏，剪出一条可以继续精修的短片。</p>
+          <h1>AI 剪同款</h1>
+          <p class="sub">选一条喜欢的视频，用你的素材剪出同款节奏。</p>
           <div class="hero-actions">
-            <button class="primary" type="button" id="heroImport"><i data-i="upload"></i>导入素材</button>
-            <button type="button" id="studioDemo"><i data-i="play"></i><span>试剪示例</span></button>
+            <button class="primary" type="button" id="heroImport"><i data-i="fire"></i>挑选热门爆款</button>
+            <button type="button" id="heroUpload"><i data-i="upload"></i>上传同款</button>
           </div>
-          <ol class="steps" aria-label="剪辑流程">
-            <li>添加素材</li><li>选择风格</li><li>精修镜头</li><li>合成导出</li>
-          </ol>
         </div>
       </div>
-      <div id="talkHome"></div>
+      <section id="looks">
+        <div class="look-head">
+          <h2><span class="step-no">01</span>选择参考</h2>
+          <div class="tabs" role="group" aria-label="参考来源">
+            <button data-mode="1" onclick="mode(1)"><i data-i="fire"></i>热门爆款</button>
+            <button data-mode="2" onclick="mode(2)"><i data-i="upload"></i>上传同款</button>
+            <button data-mode="0" onclick="mode(0)"><i data-i="grid"></i>常用场景</button>
+          </div>
+          <small id="styleCount" class="right"></small>
+        </div>
+        <div id="styles"></div>
+      </section>
       <div class="ingest" id="ingest" hidden>
         <span id="ingestName" role="status"></span>
         <progress id="ingestProgress" max="1" value="0" aria-label="素材导入进度"></progress>
@@ -46,94 +54,98 @@
       </div>
       <div class="cols">
         <section id="sources">
-          <h2><i data-i="film"></i>素材库 <button id="makeMedia" type="button" hidden><i data-i="spark"></i>AI 生成</button><small class="right" id="count"></small></h2>
+          <h2><span class="step-no">02</span>添加我的素材 <button id="makeMedia" type="button" hidden><i data-i="spark"></i>AI 补素材</button><small class="right" id="count"></small></h2>
+          <div id="sourceHint"></div>
           <div id="library"></div>
         </section>
-        <section id="looks">
-          <h2><i data-i="layers"></i>剪辑风格<small id="styleCount" class="right"></small></h2>
-          <div class="tabs">
-            <button onclick="mode(0)"><i data-i="grid"></i> 预设场景</button
-            ><button onclick="mode(1)"><i data-i="fire"></i> 热门爆款</button
-            ><button onclick="mode(2)"><i data-i="upload"></i> 上传参考</button>
-          </div>
-          <div id="styles"></div>
-          <div class="post-strip">
-            <label for="post"><i data-i="spark"></i>成片后期</label>
-            <select id="post"></select>
-            <small id="postHint"></small>
-          </div>
-        </section>
-      </div>
-      <footer id="output">
-        <h2><i data-i="sliders"></i>合成设置</h2>
-        <div id="homeSound" class="sound-desk" role="group" aria-label="剪辑声音"></div>
-        <div class="model-box">
-          <div class="model-row">
-            <label for="modelSelect"><i data-i="cpu"></i>剪辑模型</label>
-            <select id="modelSelect" autocomplete="off">
-              <option value="">内置剪辑</option>
-            </select>
-            <button id="modelSettings" type="button"><i data-i="settings"></i>模型设置</button>
-            <small id="modelInfo" role="status">不调用第三方模型</small>
-          </div>
-          <small id="usageSummary" hidden></small>
-          <div id="modelOptions" hidden>
-            <label for="modelPrompt">剪辑要求</label>
+        <footer id="output">
+          <h2><span class="step-no">03</span><label for="modelPrompt">剪辑要求</label><small>选填</small></h2>
             <textarea
               id="modelPrompt"
               rows="2"
               maxlength="600"
-              placeholder="例如，先用运动感最强的镜头吸引观众，中间快速切换，结尾淡出。"
+              placeholder="例如，第 2 镜改成淡入，关闭原声，开启背景音乐"
             ></textarea>
-            <label class="model-consent"
-              ><input type="checkbox" id="sendFrames" autocomplete="off" /> 附带画面缩略图（最多 12
-              张，需支持图片的模型）</label
-            >
-            <small
-              >只发送剪辑要求和镜头参数。勾选后还会发送部分素材和参考画面。不会向模型发送原视频和音频。</small
-            >
-          </div>
-        </div>
-        <label
-          ><span><i data-i="frame"></i>画面比例</span><select id="ratio">
-            <option>16:9</option>
-            <option>9:16</option>
-            <option>1:1</option>
-            <option>4:5</option>
-          </select></label
-        ><label
-          ><span><i data-i="clock"></i>成片时长</span><select id="lengths">
-            <option value="0">智能匹配</option>
-            <option value="15">15 秒内</option>
-            <option value="30">30 秒内</option>
-            <option value="60">60 秒内</option>
-          </select></label
-        ><label
-          ><span><i data-i="motion"></i>转场特效</span><select id="fx">
-            <option value="fly">弧线飞入</option>
-            <option value="spin">旋转入场</option>
-            <option value="fade">交叉淡化</option>
-            <option value="cut">直接切换</option>
-            <option value="zoom">快速推近</option>
-            <option value="whip">横向甩镜</option>
-            <option value="match" id="matchFx" disabled hidden>跟随参考</option>
-          </select></label
-        ><label
-          ><span><i data-i="sliders"></i>特效强度</span><select id="intensity">
-            <option value="soft">轻柔</option>
-            <option value="normal" selected>标准</option>
-            <option value="bold">强烈</option>
-          </select></label
-        ><label
-          ><span><i data-i="play"></i>执行方式</span><select id="execution">
-            <option value="review">先看方案</option>
-            <option value="auto">自动合成</option>
-          </select></label
-        ><button class="primary" onclick="begin()"><i data-i="spark"></i>一键 AI 剪辑</button>
-      </footer>
+          <small id="promptHelp">内置剪辑支持镜头、转场和声音短指令</small>
+          <details id="advanced">
+            <summary><i data-i="sliders"></i>更多设置 <small id="autoHint"></small></summary>
+            <div class="tuning">
+                <div class="post-strip">
+                  <label for="post"><i data-i="spark"></i>成片后期</label>
+                  <select id="post"></select>
+                  <small id="postHint"></small>
+                </div>
+              <div id="homeSound" class="sound-desk" role="group" aria-label="剪辑声音"></div>
+              <div class="model-box">
+                <div class="model-row">
+                  <label for="modelSelect"><i data-i="cpu"></i>剪辑模型</label>
+                  <select id="modelSelect" autocomplete="off">
+                    <option value="">内置剪辑</option>
+                  </select>
+                  <button id="modelSettings" type="button"><i data-i="settings"></i>模型设置</button>
+                  <small id="modelInfo" role="status">不调用第三方模型</small>
+                </div>
+                <small id="usageSummary" hidden></small>
+                <div id="modelOptions" hidden>
+                  <label class="model-consent"
+                    ><input type="checkbox" id="sendFrames" autocomplete="off" /> 附带画面缩略图（最多 12
+                    张，需支持图片的模型）</label
+                  >
+                  <small
+                    >只发送剪辑要求和镜头参数。勾选后还会发送部分素材和参考画面。不会向模型发送原视频和音频。</small
+                  >
+                </div>
+              </div>
+              <label
+                ><span><i data-i="frame"></i>画面比例</span><select id="ratio">
+                  <option value="auto">跟随参考</option>
+                  <option>16:9</option>
+                  <option>3:2</option>
+                  <option>4:3</option>
+                  <option>3:4</option>
+                  <option>9:16</option>
+                  <option>1:1</option>
+                  <option>4:5</option>
+                </select></label
+              ><label
+                ><span><i data-i="clock"></i>成片时长</span><select id="lengths">
+                  <option value="0">智能匹配</option>
+                  <option value="15">15 秒内</option>
+                  <option value="30">30 秒内</option>
+                  <option value="60">60 秒内</option>
+                </select></label
+              ><label
+                ><span><i data-i="motion"></i>转场特效</span><select id="fx">
+                  <option value="fly">弧线飞入</option>
+                  <option value="spin">旋转入场</option>
+                  <option value="fade">交叉淡化</option>
+                  <option value="cut">直接切换</option>
+                  <option value="zoom">快速推近</option>
+                  <option value="whip">横向甩镜</option>
+                  <option value="match" id="matchFx" disabled hidden>跟随参考</option>
+                </select></label
+              ><label
+                ><span><i data-i="sliders"></i>特效强度</span><select id="intensity">
+                  <option value="soft">轻柔</option>
+                  <option value="normal" selected>标准</option>
+                  <option value="bold">强烈</option>
+                </select></label
+              ><label
+                ><span><i data-i="play"></i>执行方式</span><select id="execution">
+                  <option value="review">先看方案</option>
+                  <option value="auto">自动合成</option>
+                </select></label
+              >
+            </div>
+          </details>
+          <div class="cut-price"><span id="cutSummary"></span><span id="estimate"></span></div>
+          <button class="primary" id="makeCut" onclick="begin()"><i data-i="spark"></i><span>一键 AI 剪同款</span></button>
+          <div id="notice" role="status"></div>
+        </footer>
+      </div>
+      <div id="talkHome"></div>
       <p class="transport" hidden><i data-i="info"></i>HTTP 明文传输，请勿上传敏感素材或输入私密密钥</p>
       <div class="resume"><button hidden id="resume" onclick="edit()">继续编辑上一份方案</button></div>
-      <div id="notice" role="status"></div>
       <div class="projects">
         <h2>我的作品<span class="avatar">本地运行</span><button type="button" class="right" onclick="works()">查看全部<i data-i="next"></i></button></h2>
         <div class="work-grid" id="recentProjects"></div>
@@ -169,6 +181,7 @@
     <script src="composition.js"></script>
     <script src="planning.js"></script>
     <script src="sound.js"></script>
+    <script src="references.js"></script>
     <script src="app.js"></script>
     <script src="models.js"></script>
     <script src="generation.js"></script>
