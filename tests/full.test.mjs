@@ -44,7 +44,8 @@ test('Public demo: no sign-in, private file access or admin actions', { timeout:
   for (const endpoint of ['works', 'models', 'refs']) {
     assert.deepEqual(await (await fetch(url + '/api/' + endpoint)).json(), []);
   }
-  for (const endpoint of ['clear', 'remove', 'models/save', 'models/delete', 'models/test', 'models/list', 'plan']) {
+  assert.equal((await fetch(url + '/api/generation')).status, 404);
+  for (const endpoint of ['generation/create', 'generation/import', 'generation/switch', 'clear', 'remove', 'models/save', 'models/delete', 'models/test', 'models/list', 'plan']) {
     const response = await fetch(url + '/api/' + endpoint, {
       method: 'POST', headers: { 'X-FlyCut': '1' }, body: JSON.stringify({ assist: { id: 'private' } }),
     });

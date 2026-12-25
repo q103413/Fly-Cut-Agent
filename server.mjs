@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { readFile, writeFile, mkdir, rm, stat, statfs, readdir } from 'node:fs/promises';
+import { open, readFile, writeFile, mkdir, rm, stat, statfs, readdir } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { join, extname, resolve } from 'node:path';
 import { homedir } from 'node:os';
@@ -8,7 +8,9 @@ import { randomUUID } from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { inspect, plan, effects, sizes, frame } from './director.mjs';
 import { intensityOf } from './core/motion.mjs';
+import { createUsage } from './core/usage.mjs';
 import { createModels } from './model.mjs';
+import { createGeneration, downloadResult } from './core/generation.mjs';
 import { render } from './render/render.mjs';
 import { toOpenReel } from './reel/bridge.mjs';
 
@@ -25,7 +27,10 @@ const root = import.meta.dirname,
 const publicDemo = process.env.FLYCUT_PUBLIC_DEMO === '1';
 const dataRoot = resolve(process.env.FLYCUT_DATA || join(homedir(), '.flycut-local'));
 const data = publicDemo ? join(dataRoot, 'temporary-demo') : dataRoot;
-const models = publicDemo ? null : createModels(data);
+const usage = !tokenPath && !publicDemo ? createUsage(join(data, 'config')) : null;
+const models = publicDemo
+  ? createModels(data, { managed: true, folder: process.env.FLYCUT_DEMO_CONFIG || join(data, 'published') })
+  : createModels(data, { localRelay: !tokenPath, usage });
 const demoPage = publicDemo
   ? Buffer.from((await readFile(join(app, 'index.html'), 'utf8')).replace('<body ', '<body data-demo="true" '))
   : null;
@@ -129,6 +134,41 @@ async function getMedia(id) {
   ok(m, '素材已移除，请重新添加');
   return { ...m, path: join(media, id + '.src') };
 }
+// Private desktop only. Generated clips pass the same inspection as uploads.
+const generation = tokenPath || publicDemo ? null : await createGeneration({
+  folder: join(data, 'config', 'generation-tasks'),
+  profile: models.videoProfile,
+  usage,
+  getMedia,
+  async importResult(url, name, format) {
+    ok(!clearing && uploads < 2, '正在清理或导入其他素材，请稍后重试');
+    const id = uid(), file = join(media, id + '.src'), thumb = join(media, id + '.jpg');
+    uploads++;
+    try {
+      const size = await downloadResult(url, file);
+      // Keep SVG and GIF originals as downloads. Do not execute SVG or pass it to FFmpeg.
+      const onlyFile = ['svg', 'gif'].includes(format);
+      const m = onlyFile ? { id, name, type: 'file', size } : await inspect(file, id, name, size, thumb);
+      if (!onlyFile) ok(m.type === (format === 'mp4' ? 'video' : 'image'));
+      if (m.type === 'image') {
+        const handle = await open(file, 'r');
+        const bytes = Buffer.alloc(12);
+        try { await handle.read(bytes); } finally { await handle.close(); }
+        const ext = bytes[0] === 255 ? 'jpeg' : bytes[0] === 137 ? 'png' :
+          bytes.toString('ascii', 8, 12) === 'WEBP' ? 'webp' : null;
+        ok(ext);
+        m.name = name.replace(/\.\w+$/, '.' + ext);
+      }
+      await writeFile(join(media, id + '.json'), JSON.stringify(m));
+      return m;
+    } catch {
+      await Promise.all([file, thumb].map((f) => rm(f, { force: true })));
+      throw Error('下载或解码失败，请检查网络和磁盘后重新导入，无需重新付费生成');
+    } finally {
+      uploads--;
+    }
+  },
+});
 async function hydrate(body) {
   const { width, height, clips } = body;
   ok(
@@ -236,12 +276,13 @@ function job(action, body) {
   });
   return { id };
 }
-async function input(req) {
+async function input(req, limit = 256000) {
+  if (req.headers['content-length']) ok(Number(req.headers['content-length']) <= limit * 4, '请求过大');
   let body = '';
   req.setEncoding('utf8');
   for await (const chunk of req) {
     body += chunk;
-    ok(body.length < 256000);
+    ok(body.length < limit, '请求过大，请检查图片大小');
   }
   return JSON.parse(body);
 }
@@ -306,7 +347,7 @@ const server = createServer(async (req, res) => {
     if (publicDemo) {
       if (req.method === 'POST' && !['/api/upload', '/api/plan', '/api/render', '/api/reel', '/api/cancel'].includes(p))
         return reply({ error: '演示站不提供管理操作' }, 403);
-      if (['/api/models', '/api/works', '/api/refs'].includes(p)) return reply([]);
+      if (['/api/works', '/api/refs'].includes(p)) return reply([]);
       if (p === '/api/reference') return reply({ error: '请在当前页面选择参考视频' }, 404);
       if ((p === '/' || p === '/index.html') && ['GET', 'HEAD'].includes(req.method)) {
         res.writeHead(200, { 'Content-Type': content['.html'], 'Content-Length': demoPage.length });
@@ -345,13 +386,25 @@ const server = createServer(async (req, res) => {
           reserved -= size;
         }
       }
-      const body = await input(req);
+      const body = await input(req, generation && p === '/api/generation/create' ? 50 * 1024 ** 2 : 256000);
+      if (generation) {
+        if (p === '/api/generation/create') return reply(await generation.submit(body));
+        if (p === '/api/generation/resume') return reply(await generation.resume(body));
+        if (p === '/api/generation/import') return reply(await generation.add(body.id));
+        if (p === '/api/generation/switch') return reply(await models.change('switch', body));
+      }
+      if (p === '/api/models/refine' && !tokenPath && !publicDemo)
+        return reply(await models.refine(body));
       if (p === '/api/models/save' || p === '/api/models/delete')
         return reply(await models.change(p.split('/').pop(), body));
       if (p === '/api/models/test' || p === '/api/models/list')
         return reply(await models.probe(p.split('/').pop(), body));
-      if (publicDemo && p === '/api/plan' && body?.assist?.id)
-        return reply({ error: '演示站仅使用内置剪辑' }, 403);
+      if (publicDemo && p === '/api/plan' && body?.assist?.id) {
+        const allowed = (await models.profiles()).some(
+          (p) => p.id === body.assist.id && p.revision === body.assist.revision,
+        );
+        if (!allowed) return reply({ error: '模型未发布或已更新，请刷新页面重新选择' }, 403);
+      }
       if (p === '/api/plan' || p === '/api/render') return reply(job(p.slice(5), body));
       if (p === '/api/cancel') {
         tasks.get(body.id)?.controller.abort();
@@ -376,6 +429,16 @@ const server = createServer(async (req, res) => {
       }
       if (p === '/api/reel') return reply(toOpenReel(await hydrate(body)));
     } else if (['GET', 'HEAD'].includes(req.method)) {
+      if (usage && p === '/api/usage') return reply(await usage.status());
+      if (generation && p === '/api/generation') return reply(await generation.list());
+      if (generation && p === '/api/generation/file') {
+        const m = await getMedia(generation.mediaId(q.get('id')));
+        const ext = extname(m.name).slice(1);
+        res.setHeader('Content-Type', m.type === 'file' ? 'application/octet-stream' :
+          m.type === 'image' ? 'image/' + ext : 'video/mp4');
+        if (m.type === 'file') res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+        return await send(m.path, req, res, q.has('download') || m.type === 'file' ? 'FlyCut-' + m.id + '.' + ext : '');
+      }
       if (p === '/api/models') return reply(await models.profiles());
       if (p === '/api/frame') {
         const img = await shotPreview(q.get('id'), Number(q.get('t')));

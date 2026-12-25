@@ -50,7 +50,7 @@ const notices = [
 const css = (await text('public/style.css')) + '\n' + (await text('browser/browser.css'));
 const scripts = [
   bundle.outputFiles[0].text,
-  ...(await Promise.all(['commands', 'app', 'models'].map((name) => text('public/' + name + '.js')))),
+  ...(await Promise.all(['commands', 'blast', 'arcade', 'flight-effects', 'composition', 'app', 'models', 'dialogue'].map((name) => text('public/' + name + '.js')))),
 ];
 const html = (await text('public/index.html'))
   .replace(

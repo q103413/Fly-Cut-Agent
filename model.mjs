@@ -7,18 +7,16 @@ import { BlockList, isIP } from 'node:net';
 import { request as https } from 'node:https';
 import { request as http } from 'node:http';
 
+import { basePath, discoverModels, modelID, parseProviderReply, protocolOf, providerRequest } from './core/providers.mjs';
 import {
   ModelError,
   check,
   text,
-  system,
-  parseCompletion,
   validateEdit,
   material,
 } from './core/protocol.mjs';
 export { validateEdit } from './core/protocol.mjs';
 const isID = (v) => typeof v === 'string' && /^[\w-]{1,64}$/.test(v);
-const validModel = (v) => typeof v === 'string' && /^[\w.:/+=@~-]{1,180}$/.test(v);
 
 // Pin the checked public address to the outgoing TLS connection. No redirects or proxy from the browser.
 const blocked = new BlockList();
@@ -41,14 +39,14 @@ for (const range of [
   const [ip, prefix] = range.split('/');
   blocked.addSubnet(ip, Number(prefix));
 }
-function publicLookup(host, options, done) {
+export function publicLookup(host, options, done) {
   lookup(host, { all: true, family: 4 }, (error, ips) => {
     const ip = ips?.find((item) => !blocked.check(item.address));
     if (error || !ip) return done(new ModelError('接口域名需要解析到公网 IPv4 地址'));
     done(null, ip.address, 4);
   });
 }
-function normalize(value, trusted = false) {
+function normalize(value, protocol, trusted = false) {
   const raw = text(value);
   check(raw && raw.length <= 400 && !/[\s?#\\]/.test(raw), '请填写不含查询参数的 Base URL');
   let url;
@@ -69,33 +67,33 @@ function normalize(value, trusted = false) {
           !url.hostname.includes(':'))),
     '请输入服务商的公网 HTTPS 域名，使用默认 443 端口',
   );
-  const path = url.pathname.replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
+  const path = basePath(url.pathname, protocol);
   check(!path.includes('%') && !path.includes('//'), '请检查 Base URL 路径');
   return url.origin + path;
 }
 function safe(p) {
-  const { id, label, baseUrl, model } = p;
+  const { id, label, baseUrl, model, protocol } = p;
   const revision = createHash('sha256')
-    .update(JSON.stringify([id, baseUrl, model]))
+    .update(JSON.stringify([id, baseUrl, model, protocol]))
     .digest('hex')
     .slice(0, 20);
-  return { id, label, baseUrl, model, revision };
+  return { id, label, baseUrl, model, protocol, revision };
 }
 function fields(body, previous, { disk = false, list = false } = {}) {
   const raw = text(body.baseUrl);
-  const baseUrl = normalize(raw, disk || (!!previous && raw === previous.baseUrl));
-  const model = text(body.model);
+  const protocol = protocolOf(body.protocol ?? previous?.protocol);
+  const baseUrl = normalize(raw, protocol, disk || (!!previous && raw === previous.baseUrl));
+  const model = list ? '' : modelID(text(body.model), protocol);
   const entered = text(body.apiKey);
-  const apiKey = entered || (previous?.baseUrl === baseUrl ? previous.apiKey : '');
+  const apiKey = entered || (previous?.baseUrl === baseUrl && previous.protocol === protocol ? previous.apiKey : '');
   check(/^[!-~]{1,4096}$/.test(apiKey), '请输入 API Key，更换接口地址后需重新填写密钥');
-  check(list || validModel(model), '请填写服务商提供的模型 ID');
   const label = text(body.label);
   check(label.length <= 60 && !/[\x00-\x1f]/.test(label), '显示名称请控制在 60 字以内');
   check(
     ![baseUrl, model, label].some((v) => apiKey.length >= 8 && v.includes(apiKey)),
     '请只在 API Key 一栏填写密钥',
   );
-  return { label, baseUrl, model, apiKey };
+  return { label, baseUrl, model, apiKey, protocol };
 }
 function serviceError(code) {
   if (code === 401 || code === 403) return '鉴权失败，请检查密钥和模型权限';
@@ -105,13 +103,16 @@ function serviceError(code) {
   if (code >= 300 && code < 400) return '接口发生重定向，请填写最终地址';
   return '模型服务暂时不可用，HTTP ' + code;
 }
-async function requestJSON(p, path, body, timeout, signal) {
+async function requestJSON(p, content, timeout, signal, limited = false, instruction) {
+  return serviceJSON(p.baseUrl, providerRequest(p, content, { limited, instruction }), timeout, signal);
+}
+
+export async function serviceJSON(base, { path, body, headers }, timeout, signal) {
   const deadline = AbortSignal.timeout(timeout);
   const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
-  const url = new URL(p.baseUrl + path);
+  const url = new URL(base + path);
   const local = url.protocol === 'http:';
   const payload = body ? Buffer.from(JSON.stringify(body)) : null;
-  const headers = { Accept: 'application/json', Authorization: 'Bearer ' + p.apiKey };
   if (payload)
     Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': payload.length });
   try {
@@ -132,8 +133,18 @@ async function requestJSON(p, path, body, timeout, signal) {
       req.end(payload);
     });
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      const status = response.statusCode;
+      let ipDenied = false;
+      if (status === 403) {
+        let detail = '';
+        for await (const chunk of response) {
+          detail += chunk;
+          if (detail.length > 8192) break;
+        }
+        ipDenied = detail.includes('ip_not_allowed');
+      }
       response.destroy();
-      throw new ModelError(serviceError(response.statusCode));
+      throw Object.assign(new ModelError(ipDenied ? '当前 IP 不在服务商白名单，请核对密钥设置' : serviceError(status)), { status });
     }
     let size = 0;
     const chunks = [];
@@ -155,37 +166,55 @@ async function requestJSON(p, path, body, timeout, signal) {
   }
 }
 
-async function completion(profile, content, timeout, signal) {
-  const r = await requestJSON(
-    profile,
-    '/chat/completions',
-    {
-      model: profile.model,
-      stream: false,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content },
-      ],
-    },
-    timeout,
-    signal,
-  );
-  return parseCompletion(r);
+async function completion(profile, content, timeout, signal, limited) {
+  return parseProviderReply(profile, await requestJSON(profile, content, timeout, signal, limited));
 }
-export function createModels(data) {
-  const folder = join(data, 'config');
+
+// This relay publishes a unified OpenAI-style catalog even for native Gemini.
+const relayBases = ['https://api.vv666.ai/v1beta', 'https://api.lk666.ai/v1beta'];
+const isRelay = (p) => p?.protocol === 'gemini' && relayBases.includes(p.baseUrl);
+const supportsVideo = (p) => isRelay(p) && p.model === 'gemini-3.8-flash';
+async function catalog(profile) {
+  const endpoint = isRelay(profile)
+    ? { ...profile, protocol: 'chat', baseUrl: new URL(profile.baseUrl).origin + '/v1' }
+    : profile;
+  return discoverModels(await requestJSON(endpoint, null, 15000), endpoint);
+}
+
+export function createModels(data, { managed = false, folder = join(data, 'config'), localRelay = false, usage } = {}) {
+  // Expand the local relay into planning choices without copying secrets to disk.
+  async function choices() {
+    const profiles = await read();
+    if (!localRelay || managed) return profiles;
+    const variants = [
+      ['anthropic','claude-sonnet-5-6','Sonnet 5.6'],
+      ['chat','gpt-6.2-sol','GPT 6.2 Sol'],
+      ['responses','gpt-6.1-sol','GPT 6.1 Sol'],
+    ];
+    return profiles.flatMap((p) => {
+      if (!supportsVideo(p)) return [p];
+      const baseUrl = new URL(p.baseUrl).origin + '/v1';
+      return [p, ...variants.map(([protocol, model, label]) => ({
+        ...p, id: 'linked-' + safe(p).revision + '-' + protocol, linked: p.id, baseUrl, model, protocol, label,
+      }))];
+    });
+  }
   const file = join(folder, 'models.json');
   async function read() {
     try {
       const saved = JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
       check(Array.isArray(saved.profiles) && saved.profiles.length <= 50, '配置列表无效');
       const ids = new Set();
+      if (managed) check(Number.isInteger(saved.dailyLimit) && saved.dailyLimit >= 1 && saved.dailyLimit <= 10000,
+        '请设置公开模型每日总调用次数');
       return saved.profiles
         .filter((p) => p.apiKey || p.model || p.baseUrl || p.label)
         .map((p) => {
           check(isID(p.id) && !ids.has(p.id), '模型编号无效或重复');
           ids.add(p.id);
-          return { id: p.id, ...fields(p, null, { disk: true }) };
+          const profile = { id: p.id, ...fields(p, null, { disk: true }) };
+          if (managed) profile.dailyLimit = saved.dailyLimit;
+          return profile;
         });
     } catch (e) {
       if (e.code === 'ENOENT') return [];
@@ -203,6 +232,32 @@ export function createModels(data) {
       throw new ModelError('保存模型设置失败，请检查配置目录的写入权限');
     }
   }
+  // One rendering process owns the demo volume. Reserve a call before contacting
+  // the provider so that errors, cancellation and restarts cannot reset the cap.
+  let reserving = false;
+  async function reserve(limit) {
+    check(!reserving, '公开模型繁忙，请稍后再试');
+    reserving = true;
+    const counter = join(data, 'model-usage.json');
+    const tmp = counter + '.tmp';
+    try {
+      const day = new Date().toISOString().slice(0, 10);
+      let used = 0;
+      try {
+        const previous = JSON.parse(await readFile(counter, 'utf8'));
+        check(typeof previous.day === 'string' && Number.isSafeInteger(previous.used) && previous.used >= 0,
+          '无法核对模型额度');
+        if (previous.day === day) used = previous.used;
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+      check(used < limit, '今日公开模型调用次数已用完');
+      await writeFile(tmp, JSON.stringify({ day, used: used + 1 }), { mode: 0o600 });
+      await rename(tmp, counter);
+    } finally {
+      reserving = false;
+    }
+  }
   let updating = false;
   const find = (profiles, body) => {
     if (!body.id) return;
@@ -211,6 +266,7 @@ export function createModels(data) {
     return p;
   };
   async function change(action, body) {
+    check(!managed, '演示站不提供管理操作');
     check(!updating, '正在保存配置，请稍后重试');
     updating = true;
     try {
@@ -220,6 +276,15 @@ export function createModels(data) {
         check(old, '请选择要删除的模型');
         await write(profiles.filter((p) => p !== old));
         return { ok: true };
+      }
+      if (action === 'switch') {
+        check(supportsVideo(old), '请选择已保存的 Gemini 3.8 Flash 接口');
+        const next = { ...old, baseUrl: relayBases.find((url) => url !== old.baseUrl) };
+        const found = await catalog(next);
+        check([old.model, 'claude-sonnet-5-6','gpt-6.2-sol','gpt-6.1-sol','muse-video', 'grok-imagine-video-1.5-preview', 'minimax-h3', 'kling-v4.5-preview','gpt-image-2.5','gpt-image-2.6'].every((id) => found.models.includes(id)),
+          '目标地址没有提供所需模型，已保留原地址');
+        await write(profiles.map((p) => p === old ? next : p));
+        return safe(next);
       }
       check(action === 'save', '未知操作');
       const id = (body.copy === true ? null : old?.id) || randomUUID();
@@ -239,29 +304,21 @@ export function createModels(data) {
   }
   let probing = false;
   async function probe(action, body) {
+    check(!managed, '演示站不提供管理操作');
     check(!probing, '正在连接服务商，请稍候');
     probing = true;
     try {
       const prev = find(await read(), body);
       const profile = fields(body, prev, { list: action === 'list' });
       if (action === 'list') {
-        const result = await requestJSON(profile, '/models', null, 15000);
-        check(Array.isArray(result?.data), '接口不支持获取列表，请手动填写模型 ID');
-        const models = [
-          ...new Set(
-            result.data
-              .map((item) => item?.id)
-              .filter((id) => validModel(id) && !id.includes(profile.apiKey)),
-          ),
-        ].sort();
-        check(models.length, '没有获取到模型，请手动填写模型 ID');
-        return { models: models.slice(0, 2500) };
+        return catalog(profile);
       }
       check(action === 'test', '未知操作');
+      await usage?.chat();
       const probe = await completion(
         profile,
         '连接测试。只有一个候选镜头，编号为 1，时长 1 秒，转场为 cut，请按原方案输出。',
-        30000,
+        30000, undefined, !!usage,
       );
       validateEdit(probe, [{ clip: { id: 'test', duration: 1, start: 0, effect: 'cut' } }], 1, effects);
       return { ok: true };
@@ -272,13 +329,17 @@ export function createModels(data) {
   async function assist(options, context, progress, signal) {
     try {
       signal.throwIfAborted();
-      const model = find(await read(), options);
+      const model = find(await choices(), options);
       check(model, '尚未选定模型');
+      check(!(options.frames === true && model.linked && model.model === 'gpt-6.2-sol'),
+        '该接口内联图片计费较高，请仅发送镜头参数');
       progress(0.91, options.frames === true ? '提取授权发送的缩略图' : '整理镜头参数');
       const content = await material(context, options, signal);
       signal.throwIfAborted();
       progress(0.95, '等待所选模型编排镜头');
-      const result = await completion(model, content, 60000, signal);
+      if (managed) await reserve(model.dailyLimit);
+      await usage?.chat(options.frames === true);
+      const result = await completion(model, content, 60000, signal, managed || !!usage);
       signal.throwIfAborted();
       const clips = validateEdit(result, context.candidates, context.limit, context.effects);
       return {
@@ -292,5 +353,51 @@ export function createModels(data) {
       };
     }
   }
-  return { profiles: async () => (await read()).map(safe), change, probe, assist };
+  async function profiles() {
+    return (await choices()).map((p) => {
+      const profile = safe(p);
+      if (!managed) return p.linked ? { ...profile, linked: p.linked } : profile;
+      return { id: p.id, label: p.label || p.model, managed: true, revision: profile.revision };
+    });
+  }
+  let refining = false;
+  async function refine(body) {
+    check(!managed && !refining, '暂时无法使用对话精修');
+    refining = true;
+    try {
+      const profile = find(await choices(), body);
+      const request = text(body.prompt).slice(0, 500);
+      check(profile && request && Array.isArray(body.shots) && body.shots.length && body.shots.length <= 60,
+        '请选择模型和有效的剪辑方案');
+      const shots = body.shots.map(({ duration, effect }, i) => {
+        check(Number.isFinite(duration) && duration >= 0.12 && duration <= 60 && effects.includes(effect), '镜头参数有误');
+        return { index: i + 1, duration, effect };
+      });
+      const focus = Number.isInteger(body.focus) && shots[body.focus - 1] ? body.focus : 0;
+      const guidance = '你是剪辑师。根据 request 提出局部修改，focus 是上次操作的镜号，0 表示没有。' +
+        '仅能缩短镜头或改变入场特效。只输出有变化的镜头，其他镜头不列出。不要调整顺序。' +
+        '返回 JSON {"clips":[{"index":1,"duration":0.8,"effect":"zoom"}]}。' +
+        'duration 使用秒数，至少 0.12，不超过原时长。effect 限 fly、spin、zoom、whip、fade、cut。' +
+        '无法满足时只输出 {"clips":[]}。';
+      const content = JSON.stringify({ request, focus, shots });
+      await usage?.chat();
+      const reply = parseProviderReply(profile, await requestJSON(profile, content, 45000, null, !!usage, guidance));
+      check(reply?.clips?.length, '模型没有给出可用的精修建议，原方案已保留');
+      const candidates = shots.map((s) => ({ clip: { ...s, id: s.index, start: 0 } }));
+      const changes = validateEdit(reply, candidates, 60, effects)
+        .filter((c) => shots[c.id - 1].duration !== c.duration || shots[c.id - 1].effect !== c.effect)
+        .map(({ id, duration, effect }) => ({ index: id, duration, effect }));
+      check(changes.length, '模型建议与现有方案一致');
+      return { changes };
+    } finally {
+      refining = false;
+    }
+  }
+  // Server-only. Never include the credential in a profile sent to the client.
+  async function videoProfile(id) {
+    if (managed) return;
+    const p = (await read()).find((p) => supportsVideo(p) && (!id || p.id === id));
+    if (p) return { id: p.id, revision: safe(p).revision, origin: new URL(p.baseUrl).origin, apiKey: p.apiKey };
+  }
+  return { profiles, change, probe, assist, refine, videoProfile };
 }

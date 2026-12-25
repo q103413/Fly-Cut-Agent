@@ -7,7 +7,7 @@
     "start": "node server.mjs",
     "build:browser": "node browser/build.mjs",
     "test:browser": "npm run build:browser && node --test browser/standalone.test.mjs",
-    "test": "node --test tests/commands.test.mjs tests/full.test.mjs tests/model.test.mjs style/analyze.test.mjs render/render.test.mjs reel/bridge.test.mjs",
+    "test": "node --test tests/usage.test.mjs tests/generation.test.mjs tests/commands.test.mjs tests/full.test.mjs tests/model.test.mjs style/analyze.test.mjs render/render.test.mjs reel/bridge.test.mjs",
     "build:model": "esbuild vision.mjs --bundle --format=cjs --platform=node --target=node22 --minify --legal-comments=external --outfile=vendor/net.cjs",
     "build:reel": "esbuild sources/OpenReel/packages/core/src/editing/portable-project.ts --bundle --platform=neutral --format=esm --target=es2022 --outfile=reel/openreel-core.mjs --banner:js=\"/*! OpenReel, Augustus Otu and Contributors (2024-2026), MIT. See OPENREEL-LICENSE */\"",
     "build:style": "node style/import-agentcut.mjs sources/Agentcut",

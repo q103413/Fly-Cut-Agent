@@ -35,3 +35,35 @@ test('zoom and whip commands change only the requested shots', () => {
   assert.equal(q.clips[0].effect, 'zoom');
   assert.equal(q.clips[1].effect, 'whip');
 });
+
+test('Mandarin conversation selects source, framing and target duration', () => {
+  const request = ctx.dialogueIntent('帮我用示例素材，按追浪假期试剪一条九比十六的短片，十五秒以内。');
+  assert.equal(request.type, 'setup');
+  assert.equal(request.sample, true);
+  assert.equal(request.scene, 6);
+  assert.equal(request.limit, '15');
+  assert.equal(request.ratio, '9:16');
+  assert.equal(request.start, true);
+  assert.equal(ctx.dialogueIntent('停止监听。').type, 'stop');
+  assert.equal(ctx.dialogueIntent('停止任务').type, 'cancel');
+  assert.equal(ctx.dialogueIntent('不要合成').type, 'no');
+  assert.equal(ctx.dialogueIntent('合成').confirm, false);
+  assert.equal(ctx.dialogueIntent('确认合成').confirm, true);
+});
+
+test('Mandarin follow-up targets one shot and keeps the rest intact', () => {
+  const state = { editing: true, count: 2 };
+  const op = ctx.dialogueIntent('帮我把第二个镜头改成一点五秒。', state);
+  assert.equal(op.target, 2);
+  const shorter = ctx.changePlan(p, op.text);
+  assert.equal(shorter.clips[1].duration, 1.52);
+  state.focus = op.target;
+  const again = ctx.dialogueIntent('再短一点。', state);
+  const next = ctx.changePlan(shorter, again.text);
+  assert(next.clips[1].duration < shorter.clips[1].duration);
+  assert.deepEqual(next.clips[0], p.clips[0]);
+  assert.equal(ctx.dialogueIntent('换一个', state).target, 2);
+  assert.equal(ctx.dialogueIntent('删除', state).type, 'askShot');
+  assert.equal(ctx.dialogueIntent('删除第十二个镜头', state).text, '删除第12段');
+  assert.throws(() => ctx.changePlan(p, ctx.dialogueIntent('删除第十二个镜头', state).text));
+});

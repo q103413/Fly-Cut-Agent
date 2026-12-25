@@ -206,6 +206,8 @@ test(
     const plain = calls.at(-1);
     assert.equal(plain.path, '/v1/chat/completions');
     assert.equal(plain.body.model, 'text');
+    assert.equal(plain.body.max_tokens, 4096);
+    assert.equal((await api('usage')).today, 80);
     assert(plain.raw.includes('前两段对调'));
     assert(!/image_url|\.jpg|\.webm|\.src|\.flycut-local|\.features/.test(plain.raw));
     const movie = await done((await api('render', cut)).id);
@@ -245,3 +247,88 @@ test(
     assert.deepEqual(await api('models'), [first]);
   },
 );
+
+test('Native providers: catalog, authentication, refinement, thumbnails and daily demo cap', async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), 'flycut-provider-'));
+  const file = join(folder, 'models.json');
+  const secret = randomBytes(24).toString('hex');
+  const log = [];
+  const mock = createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const body = raw && JSON.parse(raw);
+    log.push({ url: req.url, headers: req.headers, body, raw });
+    if (!raw) {
+      const data = [{ id: 'demo' }, { id: secret }];
+      const models = [
+        { name: 'models/demo', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/embedding', supportedGenerationMethods: ['embedContent'] },
+        { name: 'models/../invalid' },
+      ];
+      return res.end(JSON.stringify({ data, models }));
+    }
+    const text = JSON.stringify({ clips: [{ index: 1, duration: 0.8, effect: 'fade', path: 'untrusted' }] });
+    const reply = req.url.endsWith('/messages') ? { content: [{ type: 'text', text }] }
+      : req.url.endsWith('/responses') ? { output: [{ type: 'message', content: [{ type: 'output_text', text }] }] }
+      : req.url.endsWith(':generateContent') ? { candidates: [{ content: { parts: [{ thought: true, text: 'ignored' }, { text }] } }] }
+      : { choices: [{ message: { content: text } }] };
+    res.end(JSON.stringify(reply));
+  });
+  mock.listen(0, '127.0.0.1');
+  await once(mock, 'listening');
+  t.after(async () => {
+    mock.closeAllConnections();
+    mock.close();
+    await rm(folder, { recursive: true, force: true });
+  });
+  const baseUrl = 'http://127.0.0.1:' + mock.address().port + '/v1';
+  const profiles = ['chat', 'gemini', 'anthropic', 'responses'].map((protocol) => ({
+    id: protocol, label: protocol, protocol, baseUrl, apiKey: secret, model: 'demo',
+  }));
+  await writeFile(file, JSON.stringify({ profiles, dailyLimit: 1 }));
+  const client = createModels(folder, { folder });
+  const context = {
+    candidates: [{ clip: { id: 'private-id', duration: 1, start: 0, effect: 'cut' }, feature: { m: { type: 'image' } } }],
+    slots: [], effects: ['cut', 'fade'], limit: 1, initial: 1, frame: async () => Buffer.from('mock-frame'),
+  };
+  const call = (service, p) => service.assist({ ...p, frames: true }, context, () => {}, new AbortController().signal);
+  for (const p of await client.profiles()) {
+    assert.deepEqual(await client.probe('list', p), { models: ['demo'] });
+    assert.deepEqual(await client.probe('test', p), { ok: true });
+    await assert.rejects(client.probe('test', { ...p, protocol: p.protocol === 'chat' ? 'gemini' : 'chat' }), /密钥/);
+    const input = { ...p, prompt: '让第一镜更柔和', shots: [{ duration: 1, effect: 'cut', id: 'private-id' }] };
+    assert.deepEqual(await client.refine(input), { changes: [{ index: 1, duration: 0.8, effect: 'fade' }] });
+    assert(!log.at(-1).raw.includes('private-id'));
+    const result = await call(client, p);
+    assert.equal(result.planning.mode, 'model');
+    const { url, headers, body, raw } = log.at(-1);
+    assert(!raw.includes('private-id') && !raw.includes(secret) && !url.includes(secret));
+    assert(raw.includes(Buffer.from('mock-frame').toString('base64')));
+    if (p.protocol === 'gemini') {
+      assert.equal(headers['x-goog-api-key'], secret);
+      assert.equal(url, '/v1/models/demo:generateContent');
+      assert(body.contents[0].parts.at(-1).inlineData.data);
+    } else if (p.protocol === 'anthropic') {
+      assert.equal(headers['x-api-key'], secret);
+      assert.equal(url, '/v1/messages');
+      assert(body.messages[0].content.at(-1).source.data);
+    } else {
+      assert.equal(headers.authorization, 'Bearer ' + secret);
+      if (p.protocol === 'responses') {
+        assert.equal(url, '/v1/responses');
+        assert.equal(body.store, false);
+        assert.equal(body.input[0].content.at(-1).type, 'input_image');
+      } else assert.equal(url, '/v1/chat/completions');
+    }
+  }
+  const managed = () => createModels(folder, { managed: true, folder });
+  const [first] = await managed().profiles();
+  assert.deepEqual(Object.keys(first).sort(), ['id','label','managed','revision']);
+  await assert.rejects(managed().change('save', first));
+  await assert.rejects(managed().probe('list', first));
+  await assert.rejects(managed().refine(first));
+  const before = log.length;
+  assert.equal((await call(managed(), first)).planning.mode, 'model');
+  assert.equal((await call(managed(), first)).planning.mode, 'fallback');
+  assert.equal(log.length, before + 1);
+});

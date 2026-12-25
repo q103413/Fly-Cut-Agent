@@ -9,7 +9,13 @@ test('Standalone page embeds all code, model weights and example media', async (
   assert(html.includes('data-gateway="false"'));
   assert(!/<script[^>]+src=|<link[^>]+stylesheet/i.test(html));
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-  assert.equal(scripts.length, 4);
+  assert.equal(scripts.length, 9);
+  assert(html.includes('function blastScene('));
+  for (const id of ['blast','storm','blade','bloom']) assert(html.includes("id: '" + id + "'"));
+  assert(html.includes('function arcadeScene('));
+  assert(html.includes('function compositionProgress(plan,'));
+  assert(html.includes('function flightLights('));
+  assert(html.includes('id="previewFlight"'));
   for (const [, script] of scripts) new Script(script);
   const data = JSON.parse(html.match(/id="flycut-data">([^<]+)<\/script>/)[1]);
   assert.deepEqual(Buffer.from(data.weights, 'base64'), await readFile('models/weights.bin'));

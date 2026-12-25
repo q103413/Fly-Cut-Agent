@@ -216,6 +216,12 @@ chmod 444 Caddyfile
 docker network create --driver bridge --label "io.flycut.hk.release=$rid" "$net" >/dev/null
 common=(--label "io.flycut.hk.release=$rid" --network "$net" --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs '/tmp:rw,nosuid,nodev,size=128m,mode=1777' --log-driver local --log-opt max-size=10m --log-opt max-file=3 --pids-limit 256)
 limits=()
+if ((demo)); then
+  config="$base/demo-models"
+  [[ ! -L $config ]] || die '公开模型配置目录异常'
+  install -d -o 1000 -g 1000 -m 700 "$config"
+  limits+=(-e FLYCUT_DEMO_CONFIG=/run/flycut-models -v "$config:/run/flycut-models:ro,z")
+fi
 if [[ -n ${FLYCUT_CPUS:-} ]]; then limits+=(--cpus="$FLYCUT_CPUS"); fi
 if [[ -n ${FLYCUT_MEMORY:-} ]]; then limits+=(--memory="$FLYCUT_MEMORY"); fi
 docker run -d --init "${common[@]}" "${limits[@]}" --name "$newapp" --network-alias flycut-backend \

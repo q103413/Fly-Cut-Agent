@@ -46,6 +46,7 @@
         <h1><em>AI</em> 智能剪辑</h1>
         <p class="sub">上传素材，选择喜欢的风格，一键生成可编辑的短片</p>
       </div>
+      <div id="talkHome"></div>
       <div class="ingest" id="ingest" hidden>
         <span id="ingestName" role="status"></span>
         <progress id="ingestProgress" max="1" value="0" aria-label="素材导入进度"></progress>
@@ -53,7 +54,7 @@
       </div>
       <div class="cols">
         <section>
-          <h2><i data-i="film"></i>素材库 <small class="right" id="count"></small></h2>
+          <h2><i data-i="film"></i>素材库 <button id="makeMedia" type="button" hidden><i data-i="spark"></i>AI 生成</button><small class="right" id="count"></small></h2>
           <div id="library"></div>
         </section>
         <section>
@@ -76,6 +77,7 @@
             <button id="modelSettings" type="button"><i data-i="settings"></i>模型设置</button>
             <small id="modelInfo" role="status">不调用第三方模型</small>
           </div>
+          <small id="usageSummary" hidden></small>
           <div id="modelOptions" hidden>
             <label for="modelPrompt">剪辑要求</label>
             <textarea
@@ -142,7 +144,13 @@
     />
     <dialog id="modal"></dialog>
     <script src="commands.js"></script>
+    <script src="blast.js"></script>
+    <script src="arcade.js"></script>
+    <script src="flight-effects.js"></script>
+    <script src="composition.js"></script>
     <script src="app.js"></script>
     <script src="models.js"></script>
+    <script src="generation.js"></script>
+    <script src="dialogue.js"></script>
   </body>
 </html>

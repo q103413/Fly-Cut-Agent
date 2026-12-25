@@ -8,6 +8,7 @@ research/
 
 # Private model profiles are stored in the application data directory.
 models.json
+usage.sqlite*
 dist/
 *.bundle
 *.key
