@@ -272,7 +272,7 @@ test('Native providers: catalog, authentication, refinement, thumbnails and dail
       ];
       return res.end(JSON.stringify({ data, models }));
     }
-    const text = JSON.stringify({ clips: [{ index: 1, duration: 0.8, effect: 'fade', path: 'untrusted' }] });
+    const text = JSON.stringify({highlights:[1,1,5],filler:[0,1,2], clips: [{ index: 1, duration: 0.8, effect: 'fade', path: 'untrusted' }] });
     const reply = req.url.endsWith('/messages') ? { content: [{ type: 'text', text }] }
       : req.url.endsWith('/responses') ? { output: [{ type: 'message', content: [{ type: 'output_text', text }] }] }
       : req.url.endsWith(':generateContent') ? { candidates: [{ content: { parts: [{ thought: true, text: 'ignored' }, { text }] } }] }
@@ -326,6 +326,16 @@ test('Native providers: catalog, authentication, refinement, thumbnails and dail
       } else assert.equal(url, '/v1/chat/completions');
     }
   }
+  let paid=0;
+  const analyzer=createModels(folder,{folder,localRelay:true,usage:{chat(frames){assert.equal(frames,false);paid++;}}});
+  const [profile]=await analyzer.profiles();
+  const speech={...profile,lines:['注意这个切点','呃']};
+  await assert.rejects(analyzer.highlights(speech),/确认/);
+  await assert.rejects(analyzer.highlights({...speech,confirmed:true,lines:Array(161).fill('长文本')}),/160/);
+  assert.equal(paid,0);
+  assert.deepEqual(await analyzer.highlights({...speech,confirmed:true}),{highlights:[1],filler:[2]});
+  assert.equal(paid,1);
+  assert(!log.at(-1).raw.includes('private-id'));
   const managed = () => createModels(folder, { managed: true, folder });
   const [first] = await managed().profiles();
   assert.deepEqual(Object.keys(first).sort(), ['id','label','managed','revision']);

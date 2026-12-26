@@ -13,7 +13,7 @@ function wantsCombo(s) {
     /(?:增加|加上|添加|加点|加个|来点|来个|加)(?:1点|1些|些|点|个)?(?:特效|动效|转场)/.test(s);
 }
 const combo = [
-  ['zoom', 'neon'], ['whip', 'blast'], ['spin', 'embers'], ['fly', 'neon'],
+  ['zoom', 'neon'], ['whip', 'blast'], ['spin', 'embers'], ['fly', 'neon'], ['magnet', 'embers'], ['vortex', 'neon'],
 ];
 
 function soundChange(text) {
@@ -68,12 +68,12 @@ function changePlan(plan, input) {
       continue;
     }
     const post = namedPost(s);
-    const hasFx = post || /后期|特效|动效|转场|旋转|飞入|甩镜|淡化|推近/.test(s);
+    const hasFx = post || /后期|特效|动效|转场|旋转|飞入|甩镜|淡化|推近|磁力|吸附|相吸|吸引|螺旋|漩涡|飞来飞去/.test(s);
     if (hasFx && /(?:删除|删掉|去掉|移除|清空|取消|关掉|关闭|不要|去除|不用|无特效)/.test(s)) {
       const onlyPost = post || s.includes('后期');
       for (const c of list) {
         if (!onlyPost) c.effect = 'cut';
-        if (onlyPost || !/转场|旋转|飞入|甩镜|淡化|推近/.test(s)) c.post = 'none';
+        if (onlyPost || !/转场|旋转|飞入|甩镜|淡化|推近|磁力|吸附|相吸|吸引|螺旋|漩涡|飞来飞去/.test(s)) c.post = 'none';
       }
       continue;
     }
@@ -116,7 +116,7 @@ function changePlan(plan, input) {
       });
       continue;
     }
-    const fx = /推近|推进|缩放|变焦/.test(s) ? 'zoom' : /甩镜|横移/.test(s) ? 'whip' : /取消特效|不要特效|直接切|硬切|去掉特效/.test(s)
+    const fx = /磁力|吸附|相吸|吸引|引力/.test(s) ? 'magnet' : /螺旋|漩涡|飞来飞去/.test(s) ? 'vortex' : /推近|推进|缩放|变焦/.test(s) ? 'zoom' : /甩镜|横移/.test(s) ? 'whip' : /取消特效|不要特效|直接切|硬切|去掉特效/.test(s)
       ? 'cut'
       : /飞入|飞进/.test(s)
         ? 'fly'
@@ -239,7 +239,7 @@ function dialogueIntent(input, state = {}) {
   if (scene < 0 && /热门|内置参考/.test(s)) scene = 6;
   const ratio = /竖屏|竖版|9:16/.test(s) ? '9:16' : /横屏|横版|16:9/.test(s) ? '16:9' :
     /方形|方版|1:1/.test(s) ? '1:1' : /4:5/.test(s) ? '4:5' : '';
-  const fx = /跟随参考|跟着参考/.test(s) ? 'match' : /直切|硬切|无特效/.test(s) ? 'cut' :
+  const fx = /磁力|吸附|相吸|吸引|引力/.test(s) ? 'magnet' : /螺旋|漩涡|飞来飞去/.test(s) ? 'vortex' : /跟随参考|跟着参考/.test(s) ? 'match' : /直切|硬切|无特效/.test(s) ? 'cut' :
     /淡入|淡化/.test(s) ? 'fade' : /飞入/.test(s) ? 'fly' : /旋转/.test(s) ? 'spin' :
     /推近/.test(s) ? 'zoom' : /甩镜/.test(s) ? 'whip' : '';
   const sample = /示例|样例|演示素材/.test(s);

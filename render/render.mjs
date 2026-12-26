@@ -51,6 +51,23 @@ function run(cmd, args, cwd, report, signal) {
   });
 }
 
+function assTrack(clip,w,h) {
+  const font=process.platform==='win32'?'Microsoft YaHei':process.platform==='darwin'?'PingFang SC':'Noto Sans CJK SC';
+  const {size,bottom}=typeset('',w,h);
+  const at=n=>new Date(n*40).toISOString().slice(12,22);
+  const rows=['[Script Info]','ScriptType: v4.00+','PlayResX: '+w,'PlayResY: '+h,'WrapStyle: 2',
+    '[V4+ Styles]','Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding',
+    'Style: Speech,'+font+','+size+',&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,'+bottom+',1',
+    '[Events]','Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text'];
+  const base=Math.round(clip.start*25);
+  for (const cue of clip.cues) {
+    const safe=cue.text.replace(/[{}\\\r\n]/g,' ');
+    const line=typeset(safe,w,h).lines.join('\\N');
+    rows.push('Dialogue: 0,'+at(cue.a-base)+','+at(cue.b-base)+',Speech,,0,0,0,,'+line);
+  }
+  return rows.join('\n')+'\n';
+}
+
 function filters(clip, index, frames, plan, audio, hasAudio, samples, keepLast, matte) {
   const { width: w, height: h, fps } = plan;
   const g = [];
@@ -126,16 +143,29 @@ function filters(clip, index, frames, plan, audio, hasAudio, samples, keepLast, 
     const sign = index % 2 ? 1 : -1;
     const p = 'min(1,t*' + fps + '/' + transition + ')';
     const ease = 'pow(1-(' + p + '),2)';
-    const offsets =
-      fx === 'fly' ? "x='" + sign * 1.04 + '*W*' + ease + "':y='" + arc + "*H*sin(PI*" + p + ")':"
-        : fx === 'whip' ? "x='" + sign + '*W*' + ease + "':" : '';
-    const radians = (sign * degrees * Math.PI) / 180;
-    const transform =
-      fx === 'whip' ? 'null' : fx === 'fade'
-        ? 'fade=t=in:n=' + transition + ':alpha=1'
-        : "rotate=a='" + radians + '*' + ease + "':c=none:enable='lt(t," + transition / fps + ")'";
-    g.push('[' + front + ']format=yuva420p,' + transform + '[layer]');
-    g.push('[back][layer]overlay=' + offsets + 'shortest=1:format=yuv420[mix]');
+    if (fx === 'magnet') {
+      // Split on an even scanline for 4:2:0. Both edges reach the seam on the same frame.
+      const edge = 2 * Math.floor(h/4);
+      const x = sign + '*W*.22*sin(PI*' + p + ')*' + ease;
+      const trail = ":enable='lt(t," + Math.max(1,transition-2)/fps + ")'";
+      g.push('['+front+']split[upper][lower]');
+      g.push('[upper]crop=iw:'+edge+':0:0,drawbox=0:ih-4:iw:4:0xffb263@0.9:t=fill'+trail+'[top]');
+      g.push('[lower]crop=iw:'+(h-edge)+':0:'+edge+',drawbox=0:0:iw:4:0x67efff@0.9:t=fill'+trail+'[bottom]');
+      g.push("[back][top]overlay=x='"+x+"':y='-h*"+ease+"':shortest=1[half]");
+      g.push("[half][bottom]overlay=x='-("+x+")':y='"+edge+"+h*"+ease+"':shortest=1[mix]");
+    } else {
+      const offsets =
+        fx === 'vortex' ? "x='" + sign + "*W*.92*" + ease + "*cos(PI*" + p + ")':y='-H*.74*" + ease + "*sin(PI*" + p + ")':" :
+        fx === 'fly' ? "x='" + sign * 1.04 + '*W*' + ease + "':y='" + arc + "*H*sin(PI*" + p + ")':"
+          : fx === 'whip' ? "x='" + sign + '*W*' + ease + "':" : '';
+      const radians = (sign * degrees * Math.PI) / 180;
+      const transform =
+        fx === 'whip' ? 'null' : fx === 'fade'
+          ? 'fade=t=in:n=' + transition + ':alpha=1'
+          : "rotate=a='" + radians + '*' + ease + "':c=none:enable='lt(t," + transition / fps + ")'";
+      g.push('[' + front + ']format=yuva420p,' + transform + '[layer]');
+      g.push('[back][layer]overlay=' + offsets + 'shortest=1:format=yuv420[mix]');
+    }
     out = 'mix';
   }
   // Capture the clean outgoing frame before applying the light pass.
@@ -153,14 +183,17 @@ function filters(clip, index, frames, plan, audio, hasAudio, samples, keepLast, 
     g.push('[base][light]blend=all_mode=screen:all_opacity=' + postStrength(plan.intensity) +
       ':shortest=1,format=yuv420p[graded]');
   } else g.push('[' + out + ']null[graded]');
+  const speech = clip.cues?.length;
+  if (speech) g.push('[graded]ass=cue.ass[spoken]');
+  const layer=speech?'[spoken]':'[graded]';
   if (clip.caption) {
     const { size, gap, bottom } = typeset(clip.caption,w,h);
     const font = process.platform === 'win32' ? "fontfile='C\\:/Windows/Fonts/msyh.ttc'" :
       process.platform === 'darwin' ? "font='PingFang SC'" : "font='Noto Sans CJK SC'";
-    g.push('[graded]drawtext=' + font + ':textfile=caption.txt:expansion=none:fontsize=' + size +
+    g.push(layer+'drawtext=' + font + ':textfile=caption.txt:expansion=none:fontsize=' + size +
       ':fontcolor=white:borderw=2:bordercolor=black:line_spacing=' + gap +
-      ':x=(w-text_w)/2:y=h-text_h-' + bottom + '[output]');
-  } else g.push('[graded]null[output]');
+      ':x=(w-text_w)/2:y=' + (speech ? bottom : 'h-text_h-'+bottom) + '[output]');
+  } else g.push(layer+'null[output]');
   if (audio) {
     // Keep silence for missing tracks; encode AAC once, avoiding per-cut AAC delay.
     const src = hasAudio
@@ -291,6 +324,7 @@ export async function render(plan, outputPath, onProgress = () => {}, signal) {
       if (backdrop) args.push('-framerate', fps, '-i', backdrop);
       const matte = post === 'none' ? 0 : backdrop ? 2 : 1;
       if (matte) args.push('-i', join(import.meta.dirname, '..', 'public', 'fx-' + post + '.jpg'));
+      if (clip.cues?.length) await writeFile(join(dir,'cue.ass'),assTrack(clip,plan.width,plan.height));
       if (clip.caption) {
         const { lines } = typeset(clip.caption,plan.width,plan.height);
         await writeFile(join(dir, 'caption.txt'), lines.join('\n'));

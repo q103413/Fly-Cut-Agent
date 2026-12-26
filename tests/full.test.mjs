@@ -46,7 +46,7 @@ test('Public demo: no sign-in, private file access or admin actions', { timeout:
   }
   assert.equal((await fetch(url + '/api/generation')).status, 404);
   assert.equal((await fetch(url + '/api/source?id=r1')).status, 404);
-  for (const endpoint of ['generation/create', 'generation/import', 'generation/switch', 'clear', 'remove', 'models/save', 'models/delete', 'models/test', 'models/list', 'plan']) {
+  for (const endpoint of ['generation/create', 'generation/import', 'generation/switch', 'clear', 'remove', 'models/save', 'models/delete', 'models/test', 'models/list', 'speech', 'models/highlights', 'plan']) {
     const response = await fetch(url + '/api/' + endpoint, {
       method: 'POST', headers: { 'X-FlyCut': '1' }, body: JSON.stringify({ assist: { id: 'private' } }),
     });
@@ -196,7 +196,8 @@ test(
     assert.notDeepEqual(thumb1, thumb2);
     const plan = {
       ...own,
-      clips: own.clips.map((c, i) => ({ ...c, effect: ['fly', 'spin', 'cut', 'fade'][i],
+      clips: own.clips.map((c, i) => ({ ...c, effect: ['magnet', 'vortex', 'cut', 'fade'][i],
+        cues:i===0?[{a:Math.round(c.start*25),b:Math.round(c.start*25)+4,text:'保留字幕'}]:[],
         caption: i === 0 ? '第 1 镜 · 100% [clip]' : '', rotation:i===1 ? 90 : 0,
         fit:i===1 ? 'contain' : 'cover', pan:.2, push:i===2 })),
     };
@@ -230,6 +231,7 @@ test(
     if (process.env.FLYCUT_TEST_EXPORT) await writeFile(process.env.FLYCUT_TEST_EXPORT, mp4);
     const saved = await api('works');
     assert.equal(saved.length, 1);
+    assert.deepEqual(saved[0].clips[0].cues,plan.clips[0].cues);
     assert.equal(saved[0].clips[0].caption,plan.clips[0].caption);
     assert.equal(saved[0].clips[1].fit,'contain');
     assert.equal(saved[0].clips[1].rotation,90);

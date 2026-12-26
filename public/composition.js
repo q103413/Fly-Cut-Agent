@@ -148,7 +148,8 @@ function compositionProgress(plan, previewing = false) {
     // transitions remain the ones configured on the clips.
     const entrances = { race: ['whip', 'zoom'], space: ['spin', 'fly'], jump: ['cut', 'fade'],
       blast: ['detonate','zoom'], storm: ['cut','detonate'], blade: ['whip','slash'], bloom: ['spin','detonate'] };
-    switch (entrances[flightTheme.id]?.[index % 2] || variation) {
+    const custom = effect === 'magnet' || effect === 'vortex';
+    switch (custom ? effect : entrances[flightTheme.id]?.[index % 2] || variation) {
       case 'detonate':
         path = [pose(0,.23,68,45,88,.04,0,0), pose(.006,.06,8,5,3,.5,.28),
           pose(0,-.03,-4,-8,-6,1.35,.52), pose(0,.01,2,4,2,.94,.78)];
@@ -168,6 +169,14 @@ function compositionProgress(plan, previewing = false) {
       case 'fade':
         path = [pose(-.16,.3,-43,38,-18,1.24,0,0), pose(-.08,.11,-16,32,-10,.89,.38,.82),
           pose(.012,-.023,6,-6,2,1.025,.76)];
+        break;
+      case 'magnet':
+        path = [pose(-.72,-.32,76,57,32,.32,0,0),pose(-.25,.16,35,-12,-16,.74,.38),
+          pose(.04,-.02,-12,5,3,1.1,.64),pose(-.012,.02,2,0,-1,.98,.81)];
+        break;
+      case 'vortex':
+        path = [pose(.72,.23,-52,25,-114,.2,0,0),pose(.11,-.32,24,39,-61,.62,.29),
+          pose(-.1,.06,21,-28,17,1.08,.61),pose(.03,-.02,0,9,-4,.97,.79)];
         break;
       case 'whip':
         path = [pose(.76,.02,-72,0,-9,1.26,0,0), pose(.24,-.025,-34,-6,-11,1.11,.32),

@@ -64,8 +64,8 @@ document
   .querySelectorAll('[data-i]')
   .forEach((i) => (i.outerHTML = icon(i.dataset.i, i.closest('h2') ? 23 : 17)));
 const { scenes, hits, covers, posts } = globalThis.FlyCutCatalog;
-const presets = ['fly', 'spin', 'fade', 'cut', 'zoom', 'whip'],
-  fxLabels = ['弧线飞入', '旋转入场', '交叉淡化', '直接切换', '快速推近', '横向甩镜'];
+const presets = ['fly', 'spin', 'fade', 'cut', 'zoom', 'whip', 'magnet', 'vortex'],
+  fxLabels = ['弧线飞入', '旋转入场', '交叉淡化', '直接切换', '快速推近', '横向甩镜', '磁力合屏', '螺旋飞入'];
 const esc = (v) =>
   String(v).replace(
     /[&<>"']/g,
@@ -569,6 +569,7 @@ function setClip(i, k, v) {
     if (k === 'id') {
       c.start = 0;
       c.reason = '手动替换';
+      delete c.cues; delete c.pauses;
       c.rotation=0;
       c.pan=.5;
     }
@@ -600,6 +601,7 @@ function referenceSummary(shots) {
 }
 function edit(autoplay = false) {
   const keepAudio = !!$('editAudio')?.open;
+  const keepText = !!$('speechEdit')?.open;
   dlg.querySelector('video')?.pause();
   const p = draft;
   show(
@@ -691,7 +693,7 @@ function edit(autoplay = false) {
       '<button id="previewFlight" type="button" onclick="previewComposition()">' + icon('spark', 15) + '预演动效</button></div>' +
       '<div class="rework"><button id="rematch">重排未锁定画面</button><button id="beatSnap">音乐卡点</button>' +
       '<button id="saveTiming">保存为我的模板</button></div>' +
-      '<details id="editAudio"><summary>声音与配乐 · ' + esc(soundDesk.summary(p)) +
+      SpeechEdit.panel() + '<details id="editAudio"><summary>声音与配乐 · ' + esc(soundDesk.summary(p)) +
       '</summary><div id="editSound" class="sound-desk" role="group" aria-label="成片声音"></div></details>' +
       '<div class="talk-slot"></div><p class="feedback" role="status">' +
       esc(lastAction) +
@@ -710,6 +712,7 @@ function edit(autoplay = false) {
   soundDesk.mount($('editSound'), p);
   setupRefine();
   Desk.bind(autoplay===true);
+  SpeechEdit.mount(keepText);
   $('resume').hidden = false;
 }
 async function saveEdit() {

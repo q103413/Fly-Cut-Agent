@@ -12,7 +12,7 @@ import {
 } from 'mediabunny';
 import { postOf, postStrength, sheet, soundSettings } from '../core/catalog.mjs';
 import { paintSource, framing } from '../core/framing.mjs';
-import { typeset, captionText } from '../core/typography.mjs';
+import { typeset, captionText, sourceCues } from '../core/typography.mjs';
 import { asset, makeCanvas, videoSink, breathe, postBitmap, decodeMusic } from './media.mjs';
 import { toOpenReel } from '../reel/bridge.mjs';
 import { motion } from '../core/motion.mjs';
@@ -44,7 +44,7 @@ function validate(plan) {
     )
       throw Error('镜头时间超出素材范围，请检查入点和时长');
     frames += count;
-    return { ...m, caption: captionText(c.caption), ...framing(c), start, duration: count / fps, count, post: postOf(c.post), effect: c.effect, intro: motion(c.effect, count, fps, plan.intensity) };
+    return { ...m, cues:sourceCues(c), caption: captionText(c.caption), ...framing(c), start, duration: count / fps, count, post: postOf(c.post), effect: c.effect, intro: motion(c.effect, count, fps, plan.intensity) };
   });
   const limit = plan.projectLimit === 600 ? 600 : 60;
   if (frames > fps * limit) throw Error('总时长不能超过 ' + limit + ' 秒');
@@ -142,6 +142,19 @@ function paint(ctx, bg, frame, c, index, i) {
   } else if (c.effect === 'zoom') {
     const k = zoom * r;
     ctx.drawImage(frame, -w * k / 2, -h * k / 2, w * (1 + k), h * (1 + k));
+  } else if (c.effect === 'magnet') {
+    const edge = 2 * Math.floor(h/4);
+    const x = s*w*.22*Math.sin(Math.PI*t)*r;
+    ctx.drawImage(frame,0,0,w,edge,x,-edge*r,w,edge);
+    ctx.drawImage(frame,0,edge,w,h-edge,-x,edge+(h-edge)*r,w,h-edge);
+    if(i < intro-2) {
+      ctx.fillStyle='#ffb263';ctx.fillRect(x,edge*(1-r)-4,w,4);
+      ctx.fillStyle='#67efff';ctx.fillRect(-x,edge+(h-edge)*r,w,4);
+    }
+  } else if (c.effect === 'vortex') {
+    ctx.translate(w/2+s*w*.92*r*Math.cos(Math.PI*t), h/2-h*.74*r*Math.sin(Math.PI*t));
+    ctx.rotate(s*r*degrees*Math.PI/180);
+    ctx.drawImage(frame,-w/2,-h/2);
   } else if (c.effect === 'whip') {
     ctx.drawImage(frame, s * w * r, 0);
   } else {
@@ -231,7 +244,9 @@ export async function render(draft, progress, signal) {
         if (music) mixScore(pcm, music, tick, plan);
         await audio.add(pcm);
       }
-      const subtitle = c.caption && typeset(c.caption, width, height);
+      const title = c.caption && typeset(c.caption, width, height);
+      const captions=c.cues.map(cue=>({...cue,layout:typeset(cue.text,width,height)}));
+      let current=0;
       let i = 0;
       for await (const pic of images(v, c, width, height)) {
         signal.throwIfAborted();
@@ -245,7 +260,11 @@ export async function render(draft, progress, signal) {
           ctx.drawImage(matte, (i % columns) * w, Math.floor(i / columns) % rows * h, w, h, 0, 0, width, height);
           ctx.restore();
         }
-        if (subtitle) {
+        const sourceFrame = Math.round(c.start*fps)+i;
+        while (captions[current]?.b<=sourceFrame) current++;
+        const cue = captions[current];
+        for (const subtitle of [title,cue?.a<=sourceFrame ? cue.layout : null]) {
+          if (!subtitle) continue;
           const { lines, size, gap, bottom } = subtitle;
           ctx.save();
           ctx.font = size + 'px "Microsoft YaHei", sans-serif';
@@ -253,7 +272,8 @@ export async function render(draft, progress, signal) {
           ctx.textBaseline = 'bottom';
           ctx.strokeStyle = 'black'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.fillStyle = 'white';
           lines.forEach((line,j) => {
-            const y = height - bottom - (lines.length-1-j)*(size+gap);
+            const y = subtitle===title && captions.length ? bottom + (j+1)*(size+gap) :
+              height - bottom - (lines.length-1-j)*(size+gap);
             ctx.strokeText(line, width/2, y, width*.92);
             ctx.fillText(line, width/2, y, width*.92);
           });

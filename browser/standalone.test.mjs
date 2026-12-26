@@ -9,8 +9,8 @@ test('Standalone page embeds all code, model weights and example media', async (
   assert(html.includes('data-gateway="false"'));
   assert(!/<script[^>]+src=|<link[^>]+stylesheet/i.test(html));
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-  assert.equal(scripts.length, 16);
-  for (const name of ['FlyCutProject', '自由剪辑', 'AI 快剪', 'AI 剪爆款', '热门剪辑', 'splitClip', 'canvasRatio', 'reconnect'])
+  assert.equal(scripts.length, 19);
+  for (const name of ['FlyCutProject', '自由剪辑', 'AI 快剪', 'AI 剪爆款', '热门剪辑', 'splitClip', 'canvasRatio', 'reconnect', '磁力合屏', '螺旋飞入', 'motionMix', 'SpeechEdit', 'parseSrt', 'magnet-field'])
     assert(html.includes(name), name);
   assert(html.includes('id="recentProjects"'));
   assert(html.includes('function planningProgress(media,'));

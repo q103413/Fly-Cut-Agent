@@ -111,7 +111,7 @@ function animate(shot, effect, index, { frames, zoom, degrees, arc }, { width, h
       value: round(value),
       easing,
     });
-  if (effect === 'fade') {
+  if (effect === 'fade' || effect === 'magnet') {
     add('opacity', 0, 0);
     add('opacity', frames, 1);
   } else if (effect === 'zoom') {
@@ -125,7 +125,13 @@ function animate(shot, effect, index, { frames, zoom, degrees, arc }, { width, h
   } else {
     add('rotation', 0, sign * degrees, 'easeOutQuad');
     add('rotation', frames, 0);
-    if (effect === 'fly') {
+    if (effect === 'vortex') {
+      for (let i = 0; i <= frames; i++) {
+        const t = i/frames, r = (1-t)**2;
+        add('position.x',i,sign*width*.92*r*Math.cos(Math.PI*t));
+        add('position.y',i,-height*.74*r*Math.sin(Math.PI*t));
+      }
+    } else if (effect === 'fly') {
       add('position.x', 0, sign * 1.04 * width, 'easeOutQuad');
       add('position.x', frames, 0);
       // Store the vertical arc on the same frame clock as the output video.

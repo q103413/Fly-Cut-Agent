@@ -301,6 +301,7 @@ function lockedConflict(previous, next) {
   for (const [index,c] of previous.entries()) {
     const n = next[index];
     if (c.locked && (!n || start !== after ||
+      JSON.stringify(c.cues)!==JSON.stringify(n.cues) || JSON.stringify(c.pauses)!==JSON.stringify(n.pauses) ||
       ['id','start','duration','effect','post','fit','pan','rotation','push','caption'].some(key => n[key] !== c[key]))) return index+1;
     start += Math.round(c.duration * 25);
     after += Math.round((n?.duration || 0) * 25);
@@ -332,6 +333,7 @@ function swapSource(plan, index) {
   }
   if (!options.length) return false;
   const {id,start} = options.sort((a,b) => b.score-a.score)[0];
+  if (shot.id!==id) { delete shot.cues; delete shot.pauses; }
   Object.assign(shot, { id, start, reason: '等长换镜' });
   return true;
 }

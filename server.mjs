@@ -1,3 +1,4 @@
+import { recognize } from './speech/recognize.mjs';
 import { createServer } from 'node:http';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { open, readFile, writeFile, mkdir, rm, stat, lstat, statfs, readdir } from 'node:fs/promises';
@@ -172,7 +173,7 @@ const generation = tokenPath || publicDemo ? null : await createGeneration({
   },
 });
 import { framing } from './core/framing.mjs';
-import { captionText } from './core/typography.mjs';
+import { captionText, sourceCues, sourcePauses } from './core/typography.mjs';
 
 async function hydrate(body) {
   const { width, height, clips } = body;
@@ -196,7 +197,8 @@ async function hydrate(body) {
     ok(a + d <= m.sourceDuration + 0.0001, '镜头超出素材范围，请缩短时长或提前入点');
     total += d;
     list.push({ ...m, start: a, duration: d, effect, post: postOf(post),
-      ...framing(clip), caption: captionText(caption) });
+      ...framing(clip), caption: captionText(caption), cues:sourceCues({...clip,start:a,duration:d}),
+      pauses:sourcePauses({...clip,start:a,duration:d}) });
   }
   const max = !tokenPath && !publicDemo && body.projectLimit === 600 ? 600 : 60;
   ok(total <= max + .001, '总时长请控制在 ' + max + ' 秒内');
@@ -226,9 +228,9 @@ async function compose(body, key, progress, signal) {
   const dest = join(works, key);
   const { width, height, fps } = plan;
   const src = new Map();
-  const clips = plan.clips.map(({ path, start, duration, effect, post, fit, rotation, pan, push, caption, ...m }) => {
+  const clips = plan.clips.map(({ path, start, duration, effect, post, fit, rotation, pan, push, caption, cues, pauses, ...m }) => {
     src.set(m.id, m);
-    return { id: m.id, start, duration, effect, post, fit, rotation, pan, push, caption };
+    return { id: m.id, start, duration, effect, post, fit, rotation, pan, push, caption, cues, pauses };
   });
   const result = {
     key,
@@ -280,6 +282,7 @@ function job(action, body) {
   setImmediate(async () => {
     try {
       const result =
+        action === 'speech' ? await recognize(body,getMedia,progress,controller.signal) :
         action === 'plan'
           ? await plan(body, getMedia, media, progress, controller.signal, models)
           : await compose(body, id, progress, controller.signal);
@@ -405,13 +408,16 @@ const server = createServer(async (req, res) => {
           reserved -= size;
         }
       }
-      const body = await input(req, generation && p === '/api/generation/create' ? 50 * 1024 ** 2 : 256000);
+      const body = await input(req, generation && p === '/api/generation/create' ? 50 * 1024 ** 2 :
+        !tokenPath && !publicDemo && ['/api/render','/api/reel'].includes(p) ? 2 * 1024 ** 2 : 256000);
       if (generation) {
         if (p === '/api/generation/create') return reply(await generation.submit(body));
         if (p === '/api/generation/resume') return reply(await generation.resume(body));
         if (p === '/api/generation/import') return reply(await generation.add(body.id, body.index));
         if (p === '/api/generation/switch') return reply(await models.change('switch', body));
       }
+      if (!tokenPath && !publicDemo && p === '/api/speech') return reply(job('speech',body));
+      if (generation && p === '/api/models/highlights') return reply(await models.highlights(body));
       if (generation && p === '/api/models/score') return reply(await models.score(body));
       if (p === '/api/models/refine' && !tokenPath && !publicDemo)
         return reply(await models.refine(body));

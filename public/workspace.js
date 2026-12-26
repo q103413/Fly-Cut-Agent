@@ -322,7 +322,7 @@ const Desk = (() => {
       '<small id="saveStatus"></small></div><div class="edit-grid"><div class="monitor">'+
       '<div class="monitor-screen"><div class="viewport" style="--ar:'+draft.width/draft.height+'">'+
       (playable?'<video playsinline preload="auto" id="rush"></video>':'<img id="rush" alt="镜头预览">')+
-      '<span id="captionView">'+esc(clip.caption||'')+'</span></div></div>'+
+      '<span id="captionView" class="'+(clip.cues?.length?'above':'')+'">'+esc(clip.caption||'')+'</span><span id="cueView"></span></div></div>'+
       '<div class="playbar"><button id="playCut">播放</button><input type="range" id="head" aria-label="当前镜头播放头" min="0" max="'+
       clip.duration+'" step=".04" value="'+offset+'"><output id="timecode"></output></div>'+
       '<small id="monitorHint">原片连播 · 配乐、转场与光效以合成为准</small></div>'+
@@ -341,7 +341,7 @@ const Desk = (() => {
       '<button id="trimStart" title="去掉当前镜头播放头之前的内容"'+disabled+'>设为入点</button>'+
       '<button id="trimEnd" title="去掉当前镜头播放头之后的内容"'+disabled+'>设为出点</button>'+
       '<button id="cloneClip"'+disabled+'>复制这镜</button>'+
-      '<button id="insertClip">＋ 插入素材</button><input type="file" accept="image/*,video/*" hidden id="insertSource">'+
+      '<button id="motionMix">磁力混剪</button><button id="insertClip">＋ 插入素材</button><input type="file" accept="image/*,video/*" hidden id="insertSource">'+
       '<small>点击选镜 · 拖动排序</small></div><div class="timeline" id="timeline">'+trackHTML+'</div>';
   }
   function selection(i) {
@@ -351,7 +351,7 @@ const Desk = (() => {
   function split() {
     try {
       const c=frame(), parts=P.split(c,offset);
-      if (draft.media.find(m=>m.id===c.id).type==='image') parts[1].start=0;
+      if (draft.media.find(m=>m.id===c.id).type==='image') Transcript.rebaseStill(parts[1]);
       if(alter(()=>draft.clips.splice(selected,1,...parts),'已在播放头处拆分')) selection(selected+1);
     }catch(e){dlg.querySelector('.feedback').textContent=e.message;}
   }
@@ -383,7 +383,7 @@ const Desk = (() => {
     const media=$('rush'), head=$('head'), at=$('timecode'), play=$('playCut'), hint=$('monitorHint');
     const video=m.type==='video';
     const before=draft.clips.slice(0,selected).reduce((sum,item)=>sum+item.duration,0);
-    let playing=false, raf, origin, fallback=false;
+    let playing=false, raf, origin, fallback=false, auditionEnd;
     const viewport=media.parentNode;
     const turn=c.rotation||0, sideways=turn%180!==0;
     const sw=sideways?m.sourceHeight:m.sourceWidth, sh=sideways?m.sourceWidth:m.sourceHeight;
@@ -416,7 +416,11 @@ const Desk = (() => {
         };
       };
     }
+    const cues=Transcript.visible(c);
     const update=()=>{
+      const frame=Math.floor((c.start+offset)*25+1e-5);
+      const shown=cues.find(cue=>cue.a<=frame && cue.b>frame)?.text || '';
+      if ($('cueView').textContent!==shown) $('cueView').textContent=shown;
       if(!video && !fit && c.push) media.style.transform='translate(-50%,-50%) rotate('+turn+'deg) scale('+(1+.08*offset/c.duration)+')';
       head.value=offset;
       at.textContent=(before+offset).toFixed(2)+' / '+total(draft)+' s';
@@ -424,7 +428,7 @@ const Desk = (() => {
     };
     const seek=()=>{if(video && !fallback) media.currentTime=c.start+Math.min(offset,c.duration-.04);};
     const stop=()=>{
-      cancelAnimationFrame(raf);playing=false;
+      cancelAnimationFrame(raf);playing=false;auditionEnd=undefined;
       if(video) media.pause();
       play.textContent='播放';
     };
@@ -432,6 +436,10 @@ const Desk = (() => {
     const tick=()=>{
       if(!playing || !media.isConnected || !dlg.open) return stop();
       offset=video&&!fallback ? Math.max(0,media.currentTime-c.start) : (performance.now()-origin)/1000;
+      if(auditionEnd!==undefined && (offset>=auditionEnd || (video && media.ended && !fallback))) {
+        offset=auditionEnd;
+        stop();seek();update();return;
+      }
       if(offset>=c.duration-.005 || (video && media.ended && !fallback)) {
         stop();offset=c.duration;update();
         if(selected<draft.clips.length-1) {selected++;offset=0;edit(true);}
@@ -444,6 +452,7 @@ const Desk = (() => {
         if(selected===draft.clips.length-1 && selected>0){selected=0;offset=0;edit(true);return;}
         offset=0;
       }
+      if(auditionEnd===undefined && offset<.02) Magnet.demo(c,draft.clips[selected-1],draft.intensity);
       seek();playing=true;play.textContent='暂停';
       origin=performance.now()-offset*1000;
       if(video && !fallback) media.play().catch(()=>{
@@ -451,6 +460,12 @@ const Desk = (() => {
       });
       raf=requestAnimationFrame(tick);
     }
+    head.addEventListener('audition',e=>{
+      stop();
+      offset=Math.max(0,e.detail.a/25-c.start);
+      auditionEnd=Math.min(c.duration,e.detail.b/25-c.start);
+      update();startPlayback();
+    });
     play.onclick=()=>playing?stop():startPlayback();
     head.oninput=()=>{stop();offset=+head.value;seek();update();};
     media.onerror=()=>{
@@ -484,7 +499,7 @@ const Desk = (() => {
     let drag=-1;
     for(const b of $('timeline').children) {
       const i=Number(b.dataset.index);
-      b.onclick=()=>selection(i);
+      b.onclick=()=>{selection(i);Magnet.fly($('timeline').children[i]);};
       b.ondragstart=e=>{drag=i;e.dataTransfer.setData('text/plain',String(i));};
       b.ondragend=()=>{drag=-1;};
       b.ondragover=e=>e.preventDefault();
@@ -522,6 +537,16 @@ const Desk = (() => {
       e.preventDefault();
       if(!c.locked) setClip(selected,'caption',e.target.querySelector('input').value.trim());
     };
+    $('motionMix').disabled=draft.clips.every(item=>item.locked);
+    $('motionMix').onclick=()=>{
+      if (alter(()=>draft.clips.forEach((item,i)=>{
+        if (item.locked) return;
+        item.effect=['magnet','vortex','cut','fly'][i%4];
+        item.post=['embers','neon','none','film'][i%4];
+      }),'已应用磁力转场和光效，保留锁定镜头。')) {
+        Magnet.demo(frame(),draft.clips[selected-1],draft.intensity);
+      }
+    };
     $('splitClip').onclick=split;
     $('undoStep').onclick=()=>history();
     $('redoStep').onclick=()=>history(false);
@@ -543,6 +568,10 @@ const Desk = (() => {
   }
   function command(raw) {
     if (!dlg.open || !dlg.classList.contains('editor')) return;
+    if (/^(?:帮我|来个|增加|加上|使用|开启|让镜头|镜头|全部)*(?:飞来飞去|磁力混剪|元素相互吸引|元素吸引)(?:的)?(?:效果|动效|特效|转场)?[。！!]?$/.test(raw)) {
+      if ($('motionMix').disabled) return '镜头均已锁定，请先解锁。';
+      $('motionMix').click();return lastAction;
+    }
     if (/^(重做|恢复上一步)$/.test(raw)) {if(!redo.length)return '没有可重做的操作。';history(false);return '已重做。';}
     if (/^(播放|暂停|继续播放|播放预览)$/.test(raw)) {
       if (($('playCut').textContent==='暂停') !== (raw==='暂停')) $('playCut').click();

@@ -132,3 +132,11 @@ test('new reference vocabulary and reversible shot locks', () => {
   assert.equal(p.clips[1].locked,undefined);
   assert.equal(ctx.changePlan(next,'解锁第二镜').clips[1].locked,false);
 });
+
+test('Attraction and spiral prompts map to exportable transitions',()=>{
+  assert.equal(ctx.dialogueIntent('镜头飞来飞去').fx,'vortex');
+  assert.equal(ctx.dialogueIntent('增加元素吸引特效').fx,'magnet');
+  const q=ctx.changePlan(p,'第1段磁力合屏，第2段螺旋飞入');
+  assert.equal(q.clips[0].effect,'magnet');
+  assert.equal(q.clips[1].effect,'vortex');
+});

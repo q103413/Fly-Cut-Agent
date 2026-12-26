@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import '../public/project.js';
+import '../public/transcript.js';
 import { generationPayload } from '../core/generation.mjs';
 import { mediaPoints } from '../core/usage.mjs';
 import { framing, paintSource } from '../core/framing.mjs';
-import { captionText, typeset } from '../core/typography.mjs';
+import { captionText, typeset, sourceCues } from '../core/typography.mjs';
 
 const P = globalThis.FlyCutProject;
 const inputs = [
@@ -86,4 +87,44 @@ test('Midjourney sends gateway field names, validates caps and ignores V9 for Ni
   assert.deepEqual(niji.params,{botType:'NIJI_JOURNEY',aspectRatio:'4:5',n:1,quality:'1',stylize:'100',chaos:'0'});
   for(const changes of [{quality:'3'},{stylize:'49'},{ratio:'1:6'},{chaos:'10'},{images:Array(5).fill(url)},{version:'10'},{mode:'niji'}])
     await assert.rejects(generationPayload({...request,...changes}));
+});
+
+test('Word cuts use source frames, preserve the original and close gaps in the exported timeline', () => {
+  const words=[[50,59,'把'],[59,75,'这段'],[75,89,'删掉'],[89,100,'。']];
+  const c={start:2,duration:2,effect:'magnet',cues:Transcript.group(words)};
+  const parts=Transcript.cut(c,[[65,75],[59,70]]);
+  assert.deepEqual(parts.map(p=>[p.start,p.duration,p.effect]),[[2,.36,'magnet'],[3,1,'cut']]);
+  assert.equal(Transcript.srt(parts),'1\n00:00:00,000 --> 00:00:00,360\n把\n\n2\n00:00:00,360 --> 00:00:01,360\n删掉。');
+  assert.equal(c.cues[0].text,'把这段删掉。');
+  assert.equal(sourceCues({...c,start:2.36,duration:.64})[0].text,'这段');
+  assert.equal(Transcript.cut(c,[[59,75]],true)[0].cues[0].text,'这段');
+  assert.throws(()=>Transcript.cut(c,[[51,76]]),/碎片/);
+});
+
+test('Speech suggestions protect spoken ranges and flag repetitions, fillers and silence',()=>{
+  const c={start:0,duration:5,pauses:[[12,30],[42,60]],
+    cues:Transcript.group([[0,10,'嗯'],[31,55,'注意速度。'],[80,101,'注意速度。']])};
+  const rows=Transcript.rows(c);
+  assert.deepEqual(rows.map(r=>r.kind),['语气词','停顿','','重复']);
+  assert(rows[2].score>rows[0].score);
+  assert.equal(Transcript.srt(Transcript.cut(c,[[12,30]])).includes('00:00:00,520'),true);
+});
+
+test('Source SRT is trimmed to the shot, rebased to the timeline and rejects overlaps',()=>{
+  const first='1\r\n00:00:02,000 --> 00:00:04,000\r\n<i>主旨</i>';
+  const cues=Transcript.parseSrt(first);
+  assert.deepEqual(cues,[{a:50,b:100,text:'主旨'}]);
+  assert.throws(()=>Transcript.parseSrt(first+'\n\n'+first),/重叠/);
+  assert.equal(Transcript.srt([{start:0,duration:1},{start:3,duration:2,cues}]),
+    '1\n00:00:01,000 --> 00:00:02,000\n主旨');
+});
+
+test('A short wrapped tail stays attached and image captions rebase after a split',()=>{
+  const cues=Transcript.group([[0,90,'一二三四五六七八九十一二三四五六七八九十'],[90,94,'好']]);
+  assert.equal(cues.length,1);
+  const image={start:3.6,duration:1,cues};
+  Transcript.rebaseStill(image);
+  assert.equal(image.start,0);
+  assert.deepEqual(image.cues,[{a:0,b:4,text:'好',words:[[0,4,'好']]}]);
+  assert.deepEqual(sourceCues(image),image.cues);
 });

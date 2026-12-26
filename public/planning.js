@@ -229,6 +229,7 @@ function planningLights(canvas) {
   if (!ctx) return { sync() {}, pulse() {}, resize() {} };
   const tau = Math.PI * 2;
   let w = 0, h = 0, frame = 0, running = false, last = 0, time = 0, flash = 0;
+  const connect = Magnet.deck(canvas);
   const stars = Array.from({ length: 126 }, () => ({
     t: Math.random(), y: Math.random() * 2 - 1, speed: .08 + Math.random() * .32,
   }));
@@ -303,6 +304,7 @@ function planningLights(canvas) {
       ctx.stroke();
     }
     ctx.restore();
+    connect(w,h,time,flash);
   }
   function loop(now) {
     frame = requestAnimationFrame(loop);

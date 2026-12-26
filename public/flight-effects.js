@@ -192,6 +192,15 @@ function flightLights(board, sky, isMoving) {
         const rect = pin.getBoundingClientRect();
         return { x: rect.left - bounds.left, y: rect.top - bounds.top };
       });
+      const progress=(now-launchTime)/travel;
+      if(progress<1.1 && traces.size<=5) {
+        const amount=Math.max(0,1-progress*.7);
+        for(const side of [-1,1]) {
+          const tip=tips[side<0?0:3];
+          Magnet.link(sparks,{x:side<0?w*.03:w*.97,y:h*(.5+side*.26*Math.sin(now/390))},
+            tip,now/1000,amount,side<0?'#53e7ff':'#f28aff');
+        }
+      }
       path.push({ tips, t: now });
       while (path.length > 1 && now - path[0].t > 158) path.shift();
       if (path.length < 2) continue;
