@@ -11,7 +11,9 @@ import {
   canEncodeVideo,
 } from 'mediabunny';
 import { postOf, postStrength, sheet, soundSettings } from '../core/catalog.mjs';
-import { asset, makeCanvas, cover, videoSink, breathe, postBitmap, decodeMusic } from './media.mjs';
+import { paintSource, framing } from '../core/framing.mjs';
+import { typeset, captionText } from '../core/typography.mjs';
+import { asset, makeCanvas, videoSink, breathe, postBitmap, decodeMusic } from './media.mjs';
 import { toOpenReel } from '../reel/bridge.mjs';
 import { motion } from '../core/motion.mjs';
 import { effects, sizes } from '../core/planner.mjs';
@@ -42,9 +44,10 @@ function validate(plan) {
     )
       throw Error('镜头时间超出素材范围，请检查入点和时长');
     frames += count;
-    return { ...m, start, duration: count / fps, count, post: postOf(c.post), effect: c.effect, intro: motion(c.effect, count, fps, plan.intensity) };
+    return { ...m, caption: captionText(c.caption), ...framing(c), start, duration: count / fps, count, post: postOf(c.post), effect: c.effect, intro: motion(c.effect, count, fps, plan.intensity) };
   });
-  if (frames > fps * 60) throw Error('总时长不能超过 60 秒');
+  const limit = plan.projectLimit === 600 ? 600 : 60;
+  if (frames > fps * limit) throw Error('总时长不能超过 ' + limit + ' 秒');
   return {
     title: plan.title,
     width: plan.width,
@@ -92,14 +95,24 @@ export async function pickFormat(width, height, audio) {
 async function* images(v, c, width, height) {
   if (v.image) {
     const still = makeCanvas(width, height);
-    cover(still, v.image);
-    for (let i = 0; i < c.count; i++) yield still.canvas;
+    for (let i = 0; i < c.count; i++) {
+      if (!i || c.push) paintSource(still, v.image, c, 1+.08*i/(c.count-1));
+      yield still.canvas;
+    }
     return;
   }
   const times = Array.from({ length: c.count }, (_, i) => v.zero + c.start + (i + 0.25) / fps);
+  const adjusted = c.rotation || c.pan !== .5;
+  const scale = Math.min(1, 2560 / Math.max(v.meta.sourceWidth, v.meta.sourceHeight));
+  const sink = adjusted ? videoSink(v, Math.max(1, Math.round(v.meta.sourceWidth*scale)),
+    Math.max(1, Math.round(v.meta.sourceHeight*scale)), 'fill') : videoSink(v, width, height, c.fit);
+  const frame = adjusted && makeCanvas(width, height);
   let last;
-  for await (const item of videoSink(v, width, height).canvasesAtTimestamps(times)) {
-    if (item) last = item.canvas;
+  for await (const item of sink.canvasesAtTimestamps(times)) {
+    if (item && adjusted) {
+      paintSource(frame, item.canvas, c);
+      last = frame.canvas;
+    } else if (item) last = item.canvas;
     if (!last) throw Error('镜头开头无法解码，请调整入点');
     yield last;
   }
@@ -218,6 +231,7 @@ export async function render(draft, progress, signal) {
         if (music) mixScore(pcm, music, tick, plan);
         await audio.add(pcm);
       }
+      const subtitle = c.caption && typeset(c.caption, width, height);
       let i = 0;
       for await (const pic of images(v, c, width, height)) {
         signal.throwIfAborted();
@@ -229,6 +243,20 @@ export async function render(draft, progress, signal) {
           ctx.globalCompositeOperation = 'screen';
           ctx.globalAlpha = postStrength(plan.intensity);
           ctx.drawImage(matte, (i % columns) * w, Math.floor(i / columns) % rows * h, w, h, 0, 0, width, height);
+          ctx.restore();
+        }
+        if (subtitle) {
+          const { lines, size, gap, bottom } = subtitle;
+          ctx.save();
+          ctx.font = size + 'px "Microsoft YaHei", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          ctx.strokeStyle = 'black'; ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.fillStyle = 'white';
+          lines.forEach((line,j) => {
+            const y = height - bottom - (lines.length-1-j)*(size+gap);
+            ctx.strokeText(line, width/2, y, width*.92);
+            ctx.fillText(line, width/2, y, width*.92);
+          });
           ctx.restore();
         }
         await video.add(tick / fps, 1 / fps);

@@ -1,4 +1,4 @@
-import { addFile, clearMedia, getMedia, plan, poster, sampleURL, referenceURL, preview } from './media.mjs';
+import { addFile, clearMedia, getMedia, relink, plan, poster, sampleURL, referenceURL, preview } from './media.mjs';
 import { render, reel } from './export.mjs';
 import { profiles, assist } from './profiles.mjs';
 
@@ -98,4 +98,4 @@ async function run(route, body) {
       throw Error('未知的浏览器操作');
   }
 }
-window.FlyCutBrowser = { run, poster, sampleURL, referenceURL, preview };
+window.FlyCutBrowser = { run, poster, sampleURL, referenceURL, preview, getMedia, relink };

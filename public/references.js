@@ -60,8 +60,8 @@ const sameCut = (() => {
     const title = style?.name || saved?.name || ref?.name || '请先上传同款视频';
     const limit = +$('lengths').value;
     const size = ratio();
-    const short = assets.length < count || (duration && assets.reduce((n,asset) => n+asset.sourceDuration,0) < duration);
-    $('makeMedia').hidden = !!(hosted || publicDemo || pageEngine || assets.length >= 24 || !short);
+
+    $('makeMedia').hidden = !!(hosted || publicDemo || pageEngine || assets.length >= 24);
     $('sourceHint').textContent = title + (count ? ' · ' + count + ' 镜 · 建议准备 ' + Math.min(count,24) + ' 份素材' :
       tab === 0 ? ' · 根据素材自动编排' : '');
     $('autoHint').textContent = size + ' · ' + $('fx').selectedOptions[0].text;
@@ -71,6 +71,7 @@ const sameCut = (() => {
     $('lengths').options[0].text = tab ? '跟随参考' : '智能匹配';
     $('ratio').options[0].text = tab ? '跟随参考 · ' + ($('ratio').value === 'auto' ? size : '自动') : '默认横屏';
     $('makeCut').disabled = !!scanning;
+    Desk.summary();
   }
   function choose(i) {
     if (dlg.open) closeBox();
@@ -83,7 +84,8 @@ const sameCut = (() => {
     show(heading(item.name) + '<video playsinline controls loop autoplay src="' + url(i) + '"></video>' +
       '<div class="preview-foot"><div><b>' + item.rhythm + ' · ' + item.seconds + ' 秒</b>' +
       '<br><small>' + item.frames.length + ' 镜 · 建议准备 ' + item.frames.length + ' 份素材</small></div>' +
-      '<button class="primary">剪同款</button></div>', 'hit-preview');
+      '<button id="borrowStyle">用风格</button><button class="primary">跟切点剪同款</button></div>', 'hit-preview');
+    $('borrowStyle').onclick = () => { closeBox();Desk.useStyle(item); };
     dlg.querySelector('.primary').onclick = () => choose(i);
     soundDesk.sample(dlg.querySelector('video'),item);
   }
@@ -259,6 +261,7 @@ const sameCut = (() => {
     el.ondragover = el.ondrop = el.ondragleave = null;
     el.classList.remove('over');
     const previous = tab;
+    Desk.sync(n);
     tab = n;
     $('styleCount').textContent = n === 2 ? '同款分析 · 我的模板' : n ? hits.length + ' 条内置精选' : scenes.length + ' 个场景';
     $('matchFx').disabled = $('matchFx').hidden = !n;
@@ -282,7 +285,7 @@ const sameCut = (() => {
         '"><strong>' + item.name + '</strong><span class="card-meta">' + item.rhythm + '</span></button>'
       ).join('') + '</div>';
       el.querySelectorAll('[data-scene]').forEach(button => button.onclick = () => {
-        indices[0] = +button.dataset.scene; mode(0); revealSources();
+        indices[0] = +button.dataset.scene; Desk.styleChanged(); mode(0); revealSources();
       });
     }
     refreshPost();
@@ -298,7 +301,7 @@ function lockedConflict(previous, next) {
   for (const [index,c] of previous.entries()) {
     const n = next[index];
     if (c.locked && (!n || start !== after ||
-      ['id','start','duration','effect','post'].some(key => n[key] !== c[key]))) return index+1;
+      ['id','start','duration','effect','post','fit','pan','rotation','push','caption'].some(key => n[key] !== c[key]))) return index+1;
     start += Math.round(c.duration * 25);
     after += Math.round((n?.duration || 0) * 25);
   }
@@ -350,6 +353,7 @@ function editLockedFields() {
   draft.clips.forEach((clip,i) => {
     if (!clip.locked) return;
     const row = $('shot'+i);
+    if (!row) return;
     row.classList.add('fixed-shot');
     row.querySelectorAll('input,select,button:not([data-lock])').forEach(b => b.disabled = true);
   });

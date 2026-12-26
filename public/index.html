@@ -4,10 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#090a0f" />
-    <title>飞剪 FlyCut · AI 剪同款</title>
+    <title>飞剪 FlyCut · AI 剪辑工作台</title>
     <link rel="icon" href="flycut.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="studio.css" />
+    <link rel="stylesheet" href="workspace.css" />
   </head>
   <body data-hosted="false">
     <main>
@@ -27,17 +28,25 @@
         </div>
         <div class="hero-copy">
           <div class="hero-sign"><img class="brand-wing" width="16" height="15" src="flycut.svg" alt=""> FlyCut AI</div>
-          <h1>AI 剪同款</h1>
-          <p class="sub">选一条喜欢的视频，用你的素材剪出同款节奏。</p>
+          <h1>AI 剪辑工作台</h1>
+          <p class="sub">从一段素材开始，剪出适合不同平台的作品。</p>
           <div class="hero-actions">
-            <button class="primary" type="button" id="heroImport"><i data-i="fire"></i>挑选热门爆款</button>
-            <button type="button" id="heroUpload"><i data-i="upload"></i>上传同款</button>
+            <button class="primary" type="button" id="heroImport"><i data-i="upload"></i>导入素材</button>
+            <button type="button" id="heroUpload"><i data-i="play"></i>用示例体验</button>
           </div>
         </div>
       </div>
+      <div id="draftShelf" hidden></div>
+      <section id="workspace">
+        <h2><span class="step-no">01</span>选择剪辑方式</h2>
+        <div id="entries" role="group" aria-label="剪辑方式"></div>
+        <div class="desk-group" id="platforms" role="group" aria-label="发布平台"></div>
+        <div class="desk-group" id="topics" role="group" aria-label="场景剪辑"></div>
+        <p id="strategy" aria-live="polite"></p>
+      </section>
       <section id="looks">
         <div class="look-head">
-          <h2><span class="step-no">01</span>选择参考</h2>
+          <h2><span id="lookTitle">选择参考</span></h2>
           <div class="tabs" role="group" aria-label="参考来源">
             <button data-mode="1" onclick="mode(1)"><i data-i="fire"></i>热门爆款</button>
             <button data-mode="2" onclick="mode(2)"><i data-i="upload"></i>上传同款</button>
@@ -145,7 +154,7 @@
       </div>
       <div id="talkHome"></div>
       <p class="transport" hidden><i data-i="info"></i>HTTP 明文传输，请勿上传敏感素材或输入私密密钥</p>
-      <div class="resume"><button hidden id="resume" onclick="edit()">继续编辑上一份方案</button></div>
+      <div class="resume"><button hidden id="resume" onclick="edit()">继续编辑当前工程</button></div>
       <div class="projects">
         <h2>我的作品<span class="avatar">本地运行</span><button type="button" class="right" onclick="works()">查看全部<i data-i="next"></i></button></h2>
         <div class="work-grid" id="recentProjects"></div>
@@ -182,6 +191,8 @@
     <script src="planning.js"></script>
     <script src="sound.js"></script>
     <script src="references.js"></script>
+    <script src="project.js"></script>
+    <script src="workspace.js"></script>
     <script src="app.js"></script>
     <script src="models.js"></script>
     <script src="generation.js"></script>

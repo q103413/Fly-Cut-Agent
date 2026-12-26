@@ -124,6 +124,21 @@ async function inspect(blob, id) {
 export function addFile(file) {
   return inspect(file, uuid());
 }
+export async function relink(expected, file) {
+  if (!/^[0-9a-f]{32}$/.test(expected.id) || expected.size !== file.size || expected.name !== file.name.slice(0,180))
+    throw Error('请重新选择同名、同大小的原始文件');
+  const item = await inspect(file,expected.id);
+  if (item.type !== expected.type || item.sourceWidth !== expected.sourceWidth ||
+      item.sourceHeight !== expected.sourceHeight || Math.abs(item.sourceDuration-expected.sourceDuration) > .04) {
+    const v = library.get(item.id);
+    v.input?.dispose();
+    v.image?.close();
+    library.delete(item.id);
+    urls.delete(item.id);
+    throw Error('素材尺寸或时长已变化，请选择原始文件');
+  }
+  return item;
+}
 export async function getMedia(id) {
   if (library.has(id)) return library.get(id).meta;
   if (builtin.has(id)) return inspect(builtin.get(id), id);

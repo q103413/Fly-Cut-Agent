@@ -13,16 +13,6 @@ document.addEventListener('flycutvisibilitychange', () => {
 function revealSources() {
   $('sources').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 }
-$('heroImport').onclick = () => {
-  mode(1);
-  $('looks').scrollIntoView({ block: 'start', behavior: 'smooth' });
-};
-$('heroUpload').onclick = () => {
-  mode(2);
-  $('looks').scrollIntoView({ block: 'start' });
-  if (!ref && !sameCut.template() && !loading) $('reference').click();
-};
-
 // History belongs to the current runtime. Only request video metadata for the visible shelf.
 function workCards(container, items, full = false) {
   container.replaceChildren();
@@ -30,7 +20,7 @@ function workCards(container, items, full = false) {
     const empty = $('emptyProjects').content.cloneNode(true);
     empty.querySelector('button').onclick = () => {
       closeBox();
-      $('looks').scrollIntoView({ block: 'start' });
+      $('workspace').scrollIntoView({ block: 'start' });
     };
     container.append(empty);
     return;
@@ -45,10 +35,7 @@ function workCards(container, items, full = false) {
     card.querySelector('small').textContent = new Date(work.date).toLocaleDateString() + ' · ' +
       work.clips.length + ' 镜头 · ' + total(work) + ' 秒';
     card.querySelector('button').onclick = () => {
-      draft = structuredClone(work);
-      undo = [];
-      lastAction = '';
-      finished(draft);
+      Desk.openWork(work);
     };
     if (full) {
       const remove = document.createElement('button');

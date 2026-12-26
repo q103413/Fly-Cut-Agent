@@ -171,6 +171,9 @@ const generation = tokenPath || publicDemo ? null : await createGeneration({
     }
   },
 });
+import { framing } from './core/framing.mjs';
+import { captionText } from './core/typography.mjs';
+
 async function hydrate(body) {
   const { width, height, clips } = body;
   ok(
@@ -180,7 +183,8 @@ async function hydrate(body) {
   ok(Array.isArray(clips) && clips.length > 0 && clips.length <= 60, '请保留 1 到 60 个镜头');
   let total = 0;
   const list = [];
-  for (const { id, start, duration, effect, post } of clips) {
+  for (const clip of clips) {
+    const { id, start, duration, effect, post, caption } = clip;
     const m = await getMedia(id);
     ok(m.type === 'video' || m.type === 'image', '镜头必须是图片或视频');
     ok(
@@ -191,9 +195,11 @@ async function hydrate(body) {
       d = Math.round(duration * 25) / 25;
     ok(a + d <= m.sourceDuration + 0.0001, '镜头超出素材范围，请缩短时长或提前入点');
     total += d;
-    list.push({ ...m, start: a, duration: d, effect, post: postOf(post) });
+    list.push({ ...m, start: a, duration: d, effect, post: postOf(post),
+      ...framing(clip), caption: captionText(caption) });
   }
-  ok(total <= 60.001, '总时长请控制在 60 秒内');
+  const max = !tokenPath && !publicDemo && body.projectLimit === 600 ? 600 : 60;
+  ok(total <= max + .001, '总时长请控制在 ' + max + ' 秒内');
   const sound = soundSettings(body), tracks = {};
   for (const role of ['music', 'voice']) {
     const id = sound[role + 'Id'];
@@ -220,9 +226,9 @@ async function compose(body, key, progress, signal) {
   const dest = join(works, key);
   const { width, height, fps } = plan;
   const src = new Map();
-  const clips = plan.clips.map(({ path, start, duration, effect, post, ...m }) => {
+  const clips = plan.clips.map(({ path, start, duration, effect, post, fit, rotation, pan, push, caption, ...m }) => {
     src.set(m.id, m);
-    return { id: m.id, start, duration, effect, post };
+    return { id: m.id, start, duration, effect, post, fit, rotation, pan, push, caption };
   });
   const result = {
     key,
@@ -443,6 +449,19 @@ const server = createServer(async (req, res) => {
       }
       if (p === '/api/reel') return reply(toOpenReel(await hydrate(body)));
     } else if (['GET', 'HEAD'].includes(req.method)) {
+      if (!tokenPath && !publicDemo && p === '/api/source') {
+        const id = q.get('id');
+        ok(valid(id), '素材引用错误');
+        const m = await getMedia(id);
+        ok(['image','video'].includes(m.type), '只支持图像或视频');
+        const ext = extname(m.name).toLowerCase();
+        const types = { '.mp4':'video/mp4', '.mov':'video/quicktime', '.webm':'video/webm',
+          '.jpeg':'image/jpeg', '.jpg':'image/jpeg', '.png':'image/png', '.webp':'image/webp',
+          '.avif':'image/avif', '.gif':'image/gif', '.bmp':'image/bmp' };
+        res.setHeader('Content-Type', types[ext] || 'application/octet-stream');
+        res.setHeader('X-Content-Type-Options','nosniff');
+        return await send(m.path, req, res);
+      }
       if (usage && p === '/api/usage') return reply(await usage.status());
       if (generation && p === '/api/generation') return reply(await generation.list());
       if (generation && p === '/api/audio') {

@@ -201,7 +201,7 @@ const soundDesk = (() => {
     refresh();
   }
   function planningChoices() {
-    return { ...home(), followMusic: !choices.musicTrack && !choices.musicId, followVolume: choices.musicVolume == null };
+    return { ...home(), autoMusic: choices.musicEnabled == null && !choices.musicId, followMusic: !choices.musicTrack && !choices.musicId, followVolume: choices.musicVolume == null };
   }
   return { mount, refresh, sample, home, planningChoices, choose, stop, summary, suggestion, audioURL };
 })();

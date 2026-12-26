@@ -118,6 +118,7 @@
     else if (op.scene >= 0) {
       const n = hits.some(item => item.cover === op.scene) ? 1 : 0;
       indices[n] = (n ? hits : scenes).findIndex(item => item.cover === op.scene);
+      if(!n) Desk.styleChanged();
       mode(n);
     }
     if (op.ratio) $('ratio').value = op.ratio;
@@ -140,7 +141,7 @@
     if (!assets.length) return ask('还没有素材。要用示例素材开始剪辑吗？', () => {
       demo(); configure(op, raw);
     });
-    const model = currentProfile();
+    const model = Desk.manual()?null:currentProfile();
     const go = () => {
       say(note + '。正在生成方案。');
       focus = 0;
@@ -161,16 +162,14 @@
     if (!editing()) edit();
     if (op.type === 'undo') {
       if (!undo.length) return say('还没有可撤销的修改。');
-      draft = undo.pop();
-      lastAction = '';
       focus = 0;
-      edit();
+      Desk.history();
       return say('已撤销上一步。' + summary() + '。');
     }
     if (op.target && !draft.clips[op.target - 1]) return say('目前只有 ' + draft.clips.length + ' 个镜头，请换一个序号。');
     if (op.type === 'focus') {
       focus = op.target;
-      $('shot' + (focus - 1)).scrollIntoView({ block: 'nearest' });
+      Desk.selection(focus-1);
       return say('第 ' + focus + ' 镜长 ' + draft.clips[focus - 1].duration + ' 秒。可以说“短一点”或“换一个”。');
     }
     let next;
@@ -185,7 +184,7 @@
     if (!alter(() => { draft = next; })) return say('有镜头已锁定，修改未应用。');
     focus = op.target || 0;
     const clip = draft.clips[focus - 1];
-    if (clip) $('shot' + (focus - 1)).scrollIntoView({ block: 'nearest' });
+    if (clip) Desk.selection(focus-1);
     if (op.type === 'edit' && /解锁|锁定|固定/.test(op.text) && clip)
       return say('第 ' + focus + ' 镜已' + (clip.locked ? '锁定' : '解锁') + '。');
     if (op.type === 'edit' && soundChange(op.text))
@@ -241,6 +240,10 @@
     pending = null;
     if (op.type !== 'yes') revision++;
     try {
+      if (!jobID) {
+        const note=Desk.command(raw);
+        if (note) return say(note);
+      }
       if (op.type === 'stop') { stopListening(); return say('已关闭语音。'); }
       if (!dlg.open && !jobID && !loading && !hosted && !pageEngine && !publicDemo) {
         const chosen = raw.match(/^(?:切换到|切换|选择|使用|换成|用)\s*(gemini(?:\s*3\.8(?:[- ]flash)?)?|sonnet(?:\s*5\.6)?|claude|gpt[- ]?6\.[12](?:[- ]sol)?)\s*[。！!]?$/i);

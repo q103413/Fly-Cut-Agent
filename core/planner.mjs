@@ -92,7 +92,10 @@ function sourceWindows(items, span) {
   }
   return windows;
 }
-function select(slots, pool, limit, effect, candidates, longestFirst = false) {
+function select(slots, pool, limit, effect, candidates, { longestFirst = false, flexible = false } = {}) {
+  // Scene templates have flexible timings. A few leftover frames should not become a flash cut.
+  // References and manually authored templates keep their deliberate three-frame cuts.
+  const minShot = 12 / rate;
   const used = new Map(),
     counts = new Map(),
     clips = [];
@@ -110,28 +113,34 @@ function select(slots, pool, limit, effect, candidates, longestFirst = false) {
     let best = null;
     for (const p of pool) {
       const { m } = p;
-      if (m.type === 'image' && counts.has(m.id) && !slot.kind) continue;
+      if (m.type === 'image' && counts.has(m.id) && flexible) continue;
       const start = used.get(p) ?? p.start;
       const remaining = Math.floor((Math.min(p.end, m.sourceDuration) - start) * 25 + 0.0001) / 25;
       if (remaining < 0.12) continue;
+      if (flexible && clips.length && Math.min(want, remaining) < minShot) continue;
       const similarity = slot.vec.reduce((sum, v, i) => sum + v * p.vec[i], 0);
       const motion = Math.abs(slot.motion - p.motion),
         light = Math.abs(slot.brightness - p.brightness);
       const score =
         (slot.vec.length ? similarity : 0) * 0.82 +
+        (flexible && !clips.length && slot.motion >= .5 && m.type === 'video' ? Math.min(.48, p.motion * 1.5) : 0) +
         p.quality * 0.22 -
         (slot.vec.length ? motion * 0.23 + light * 0.18 : 0) +
         Math.min(1, remaining / want) * 0.55 -
         (counts.get(m.id) || 0) * 0.17 -
         (m.type === 'image' && counts.has(m.id) ? 2 : 0) -
         (clips.at(-1)?.id === m.id ? 0.32 : 0);
-      const fits = !slot.kind || remaining >= want;
+      const fits = flexible ? remaining >= minShot : remaining >= want;
       if (!best || (fits && !best.fits) || (fits === best.fits && score > best.score))
         best = { score, p, start, remaining, similarity, motion, fits };
     }
     if (!best) break;
     const { p, start, remaining, similarity, motion } = best;
-    const duration = snap(Math.min(remaining, want));
+    let duration = snap(Math.min(remaining, want));
+    if (flexible && remaining - duration < minShot) {
+      // Keep a short tail with the same take, without crossing its detected end or the user limit.
+      duration = snap(Math.min(remaining, limit - elapsed));
+    }
     used.set(p, snap(start + duration));
     counts.set(p.m.id, (counts.get(p.m.id) || 0) + 1);
     const reason =
@@ -156,6 +165,19 @@ function select(slots, pool, limit, effect, candidates, longestFirst = false) {
     if (elapsed >= limit - 0.03) break;
   }
   if (!clips.length) throw Error('素材太短，无法组成剪辑，请补充镜头');
+  if (flexible) {
+    // Consecutive extracts from the same file should not jump backwards in source time.
+    for (let first = 0; first < clips.length;) {
+      let end = first + 1;
+      while (end < clips.length && clips[end].id === clips[first].id) end++;
+      if (end > first + 1) {
+        const run = candidates.slice(first, end).sort((a,b) => a.clip.start - b.clip.start);
+        candidates.splice(first, run.length, ...run);
+        clips.splice(first, run.length, ...run.map(c => c.clip));
+      }
+      first = end;
+    }
+  }
   if (longestFirst) {
     candidates.sort((a, b) => a.index - b.index);
     return candidates.map(c => c.clip);
@@ -249,12 +271,12 @@ export function createPlanner({ load, describe, frame }) {
     }
     progress(0.9, '匹配镜头并编排时间线');
     const candidates = [];
-    let clips = select(slots, pool, limit || 60, effect, candidates);
+    let clips = select(slots, pool, limit || 60, effect, candidates, { flexible: mode === 0 });
     // Keep normal chronological matching if it fits. On a shortage try reserving the
     // longest intervals first, then restore the original reference order.
     if (mode && checkRhythm(slots, clips).length) {
       const retry = [];
-      const alternative = select(slots, pool, limit || 60, effect, retry, true);
+      const alternative = select(slots, pool, limit || 60, effect, retry, { longestFirst:true });
       if (checkRhythm(slots, alternative).length < checkRhythm(slots, clips).length) {
         clips = alternative;
         candidates.splice(0, candidates.length, ...retry);

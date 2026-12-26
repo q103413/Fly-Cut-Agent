@@ -64,6 +64,7 @@ function changePlan(plan, input) {
     const sound = soundChange(s);
     if (sound) {
       Object.assign(p, sound);
+      if ('musicEnabled' in sound && 'autoMusic' in p) p.autoMusic=false;
       continue;
     }
     const post = namedPost(s);
@@ -90,7 +91,7 @@ function changePlan(plan, input) {
     const seconds = s.match(/(\d+(?:\.\d+)?)秒/);
     if (seconds && /改成|设为|改为|时长|剪到|缩短到/.test(s)) {
       const length = Number(seconds[1]);
-      if (length < 0.12 || length > 60) throw Error('时长应在 0.12 到 60 秒之间');
+      if (length < 0.12 || length > (p.projectLimit || 60)) throw Error('时长应在 0.12 到 ' + (p.projectLimit || 60) + ' 秒之间');
       const all = i === null && !/每个|每段/.test(s);
       const scale = length / p.clips.reduce((sum, c) => sum + c.duration, 0);
       list.forEach((c) => {
@@ -154,7 +155,7 @@ function changePlan(plan, input) {
     if (c.duration < 0.12 || c.duration + c.start > m.sourceDuration + 0.00001)
       throw Error('时长超出素材范围，请先调整入点或选用更长的素材');
   }
-  if (p.clips.reduce((sum, c) => sum + c.duration, 0) > 60.001) throw Error('总时长超过 60 秒，请缩短镜头');
+  if (p.clips.reduce((sum, c) => sum + c.duration, 0) > (p.projectLimit || 60)+.001) throw Error('总时长超过 ' + (p.projectLimit || 60) + ' 秒，请缩短镜头');
   return p;
 }
 if (typeof module !== 'undefined') module.exports = changePlan;

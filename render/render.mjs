@@ -1,6 +1,8 @@
 // Local H.264 renderer. No shell, web resources, or model-generated filter strings.
 import { postOf, postStrength, sheet, soundSettings } from '../core/catalog.mjs';
 import { motion, effects } from '../core/motion.mjs';
+import { framing } from '../core/framing.mjs';
+import { typeset } from '../core/typography.mjs';
 import { spawn } from 'node:child_process';
 import { isAbsolute, join, resolve, dirname } from 'node:path';
 import { mkdtemp, writeFile, rm, stat, rename, mkdir } from 'node:fs/promises';
@@ -56,8 +58,12 @@ function filters(clip, index, frames, plan, audio, hasAudio, samples, keepLast, 
   const { frames: transition, degrees, arc, zoom } = motion(fx, frames, fps, plan.intensity);
   const active = fx !== 'cut' && frames > 2;
   // Crop first so ultra-wide photos do not allocate a huge off-screen intermediate.
-  const cover =
-    "crop=w='min(iw,ih*" +
+  const { rotation, pan, fit } = framing(clip);
+  const orient = ['', 'transpose=clock,', 'hflip,vflip,', 'transpose=cclock,'][rotation/90];
+  const cover = orient + (fit === 'contain'
+    ? 'scale=' + w + ':' + h + ':force_original_aspect_ratio=decrease:force_divisible_by=2,' +
+      'pad=' + w + ':' + h + ':(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p'
+    : "crop=w='min(iw,ih*" +
     w +
     '/' +
     h +
@@ -65,19 +71,24 @@ function filters(clip, index, frames, plan, audio, hasAudio, samples, keepLast, 
     h +
     '/' +
     w +
-    ")',scale=" +
+    ")':x=(iw-ow)*" + pan + ":y=(ih-oh)*" + pan + ",scale=" +
     w +
     ':' +
     h +
-    ':flags=bicubic:out_range=tv:out_color_matrix=bt709,setsar=1,format=yuv420p';
+    ':flags=bicubic:out_range=tv:out_color_matrix=bt709,setsar=1,format=yuv420p');
   // Clamp each segment to an exact frame count, including VFR footage and short source tails.
   const normalize =
     clip.type === 'image'
       ? 'trim=end_frame=1,' + cover + ',settb=1/' + fps + ',setpts=0'
       : 'setpts=PTS-STARTPTS,fps=' + fps + ':start_time=0:eof_action=pass,' + cover;
+  // Render a gentle push on stills only. Oversampling reduces jumps from integer crop offsets.
+  const push = clip.push && fit === 'cover' && clip.type === 'image' && frames > 1;
+  const drift = push ? ',scale=iw*2:ih*2,format=yuv444p,zoompan=' +
+    "z='1+0.08*on/" + (frames-1) + "':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=" +
+    frames + ':s=' + w + 'x' + h + ':fps=' + fps + ',format=yuv420p' : '';
   g.push(
     '[0:v:0]' +
-      normalize +
+      normalize + drift +
       ',tpad=stop_mode=clone:stop=' +
       frames +
       ',trim=end_frame=' +
@@ -140,8 +151,16 @@ function filters(clip, index, frames, plan, audio, hasAudio, samples, keepLast, 
       ',settb=1/' + fps + ',setpts=N,scale=' + w + ':' + h + ',setsar=1,format=gbrp[light]');
     g.push('[' + out + ']format=gbrp[base]');
     g.push('[base][light]blend=all_mode=screen:all_opacity=' + postStrength(plan.intensity) +
-      ':shortest=1,format=yuv420p[output]');
-  } else g.push('[' + out + ']null[output]');
+      ':shortest=1,format=yuv420p[graded]');
+  } else g.push('[' + out + ']null[graded]');
+  if (clip.caption) {
+    const { size, gap, bottom } = typeset(clip.caption,w,h);
+    const font = process.platform === 'win32' ? "fontfile='C\\:/Windows/Fonts/msyh.ttc'" :
+      process.platform === 'darwin' ? "font='PingFang SC'" : "font='Noto Sans CJK SC'";
+    g.push('[graded]drawtext=' + font + ':textfile=caption.txt:expansion=none:fontsize=' + size +
+      ':fontcolor=white:borderw=2:bordercolor=black:line_spacing=' + gap +
+      ':x=(w-text_w)/2:y=h-text_h-' + bottom + '[output]');
+  } else g.push('[graded]null[output]');
   if (audio) {
     // Keep silence for missing tracks; encode AAC once, avoiding per-cut AAC delay.
     const src = hasAudio
@@ -272,6 +291,10 @@ export async function render(plan, outputPath, onProgress = () => {}, signal) {
       if (backdrop) args.push('-framerate', fps, '-i', backdrop);
       const matte = post === 'none' ? 0 : backdrop ? 2 : 1;
       if (matte) args.push('-i', join(import.meta.dirname, '..', 'public', 'fx-' + post + '.jpg'));
+      if (clip.caption) {
+        const { lines } = typeset(clip.caption,plan.width,plan.height);
+        await writeFile(join(dir, 'caption.txt'), lines.join('\n'));
+      }
       const graph = filters(clip, i, frames, plan, audio, audioSources.has(clip.path), samples, keepLast, matte);
       args.push('-filter_complex', graph, '-map', '[output]');
       if (audio) args.push('-map', '[sound]', '-c:a', 'pcm_s16le', '-ar', rate);

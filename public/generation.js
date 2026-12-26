@@ -12,6 +12,12 @@ function openGenerator(requested = 'muse', description = '') {
         '<div class="video-size"><label>画面比例<select id="videoRatio"></select></label>' +
           '<label>分辨率<select id="videoQuality"></select></label>' +
           '<label>时长<select id="videoLength"></select></label></div>' +
+        '<div class="video-size" id="mjFields" hidden>' +
+          [['mjVersion','模型版本',['渠道默认','9','8.2','8.1','7']],['mjQuality','质量',['1','0.25','0.5','2']],
+           ['mjStylize','风格化',['100','0','50','250','500','750','1000']],['mjChaos','变化度',['0','25','50','75','100']],
+           ['mjStyle','风格',['默认','raw']]].map(([id,label,values])=>'<label>'+label+'<select id="'+id+'">'+
+             values.map(v=>'<option value="'+(v.includes('默认')?'':v)+'">'+v+'</option>').join('')+'</select></label>').join('')+
+        '</div>' +
         '<div class="video-size" id="imgFields" hidden>' +
           '<label>版本<select id="imageVersion"><option value="flare">标准版</option><option value="sunburst">增强版</option></select></label>' +
           '<label>画质<select id="renderQuality"><option value="auto">自动</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="xhigh">超高</option><option value="max">极致</option></select></label>' +
@@ -136,10 +142,18 @@ function openGenerator(requested = 'muse', description = '') {
     byId('chargeNote').textContent = (mode.max ? '上传文件单个 ≤ 10 MB，合计 ≤ 30 MB。' : '') + '平台按秒计费' +
       (multi ? refPoints ? '。每条参考视频另占 ' + refPoints + ' 点，按输入时长额外计费' : '。无法核实参考视频时长，默认仅允许图片和音频参考' : '') + '。关闭窗口不会取消任务。';
     drawFrames();
+    if (model.id === 'mj_imagine') imageOptions();
     inform();
   }
   const output = byId('outputFormat'), size = byId('imageSize'), background = byId('imageBg');
   function imageOptions() {
+    if (model.id === 'mj_imagine') {
+      quality.parentElement.hidden = true;
+      ratio.parentElement.hidden = false;
+      byId('mjVersion').parentElement.hidden = mode.id === 'NIJI_JOURNEY';
+      byId('chargeNote').textContent = '最多 4 张参考图，单张 ≤ 10 MB，合计 ≤ 30 MB。按次计费，测试点仅为本地预估。';
+      return;
+    }
     const modern = model.id === 'gpt-image-2.6';
     const gif = modern && output.value === 'gif';
     for (const element of view.querySelectorAll('.modern')) element.hidden = !modern;
@@ -171,7 +185,8 @@ function openGenerator(requested = 'muse', description = '') {
   function choose(item) {
     if (model === item) return;
     model = item;
-    byId('imgFields').hidden = !item.image;
+    byId('mjFields').hidden = item.id !== 'mj_imagine';
+    byId('imgFields').hidden = !item.image || item.id === 'mj_imagine';
     duration.parentElement.hidden = !!item.image;
     quality.parentElement.hidden = false;
     byId('makeMovie').setAttribute('aria-pressed', String(!item.image));
@@ -316,7 +331,11 @@ function openGenerator(requested = 'muse', description = '') {
           ratio: ratio.value === 'custom' ? byId('customRatio').value.trim() : ratio.value, resolution: quality.value,
           duration: +duration.value, videos, audio, images: [],
         });
-        if (image) Object.assign(body, {
+        if (model.id === 'mj_imagine') Object.assign(body, {
+          version: byId('mjVersion').value, quality: byId('mjQuality').value,
+          stylize: byId('mjStylize').value, chaos: byId('mjChaos').value, style: byId('mjStyle').value,
+        });
+        else if (image) Object.assign(body, {
           version: byId('imageVersion').value, quality: byId('renderQuality').value, background: background.value,
           size: size.value.trim(), complexity: byId('complexity').value, format: output.value,
           frames: byId('gifCount').value, frameMs: byId('gifDelay').value,

@@ -45,6 +45,7 @@ test('Public demo: no sign-in, private file access or admin actions', { timeout:
     assert.deepEqual(await (await fetch(url + '/api/' + endpoint)).json(), []);
   }
   assert.equal((await fetch(url + '/api/generation')).status, 404);
+  assert.equal((await fetch(url + '/api/source?id=r1')).status, 404);
   for (const endpoint of ['generation/create', 'generation/import', 'generation/switch', 'clear', 'remove', 'models/save', 'models/delete', 'models/test', 'models/list', 'plan']) {
     const response = await fetch(url + '/api/' + endpoint, {
       method: 'POST', headers: { 'X-FlyCut': '1' }, body: JSON.stringify({ assist: { id: 'private' } }),
@@ -186,13 +187,18 @@ test(
     await assert.rejects(run('plan', { ...conf, intensity: 'invalid' }), /强度/);
     const videoResponse = await fetch(url + '/api/reference?id=' + r.id, { headers: { Range: 'bytes=0-5' } });
     assert.equal(videoResponse.status, 206);
+    const source = await fetch(url + '/api/source?id=' + a.id, { headers: { Range: 'bytes=0-9' } });
+    assert.equal(source.status,206);
+    assert.equal((await source.arrayBuffer()).byteLength,10);
     const thumb1 = await (await fetch(url + '/api/frame?id=' + a.id + '&t=0.35')).arrayBuffer();
     const thumb2 = await (await fetch(url + '/api/frame?id=' + a.id + '&t=1.0')).arrayBuffer();
     assert(thumb1.byteLength > 256);
     assert.notDeepEqual(thumb1, thumb2);
     const plan = {
       ...own,
-      clips: own.clips.map((c, i) => ({ ...c, effect: ['fly', 'spin', 'cut', 'fade'][i] })),
+      clips: own.clips.map((c, i) => ({ ...c, effect: ['fly', 'spin', 'cut', 'fade'][i],
+        caption: i === 0 ? '第 1 镜 · 100% [clip]' : '', rotation:i===1 ? 90 : 0,
+        fit:i===1 ? 'contain' : 'cover', pan:.2, push:i===2 })),
     };
     await assert.rejects(api('reel', { ...plan, clips: [{ ...plan.clips[0], duration: 110 }] }));
     const out = await run('render', plan);
@@ -224,6 +230,10 @@ test(
     if (process.env.FLYCUT_TEST_EXPORT) await writeFile(process.env.FLYCUT_TEST_EXPORT, mp4);
     const saved = await api('works');
     assert.equal(saved.length, 1);
+    assert.equal(saved[0].clips[0].caption,plan.clips[0].caption);
+    assert.equal(saved[0].clips[1].fit,'contain');
+    assert.equal(saved[0].clips[1].rotation,90);
+    assert.equal(saved[0].clips[2].pan,.2);
     assert.equal(saved[0].musicEnabled, true);
     assert.equal(saved[0].musicTrack, 'lemon');
     assert.equal(saved[0].musicVolume, 42);

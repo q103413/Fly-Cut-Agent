@@ -13,7 +13,27 @@ import { audioModels, audioPayload, audioResults } from './audio.mjs';
 const cinematic = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'];
 const h3 = 'minimax-h3', kling = 'kling-v4.5-preview';
 const imageRatios = ['auto','1:1','16:9','9:16','4:3','3:4','3:2','2:3','5:4','4:5','2:1','1:2','21:9','9:21'];
+function midjourney(input, config) {
+  const botType = input.mode ?? input.botType;
+  const aspectRatio = input.ratio ?? input.aspectRatio;
+  check(config.ratios.includes(aspectRatio), 'Midjourney 画幅无效');
+  const params = { botType, aspectRatio, n: 1 };
+  for (const [key, options, fallback] of [
+    ['quality', ['0.25','0.5','1','2'], '1'],
+    ['stylize', ['0','50','100','250','500','750','1000'], '100'],
+    ['chaos', ['0','25','50','75','100'], '0'],
+    ['style', ['', 'raw'], ''],
+    ['version', ['', '9','8.2','8.1','7'], ''],
+  ]) {
+    if (key === 'version' && botType === 'NIJI_JOURNEY') continue;
+    const value = input[key] ?? fallback;
+    check(options.includes(value), 'Midjourney 参数无效 · ' + key);
+    if (value) params[key] = value;
+  }
+  return params;
+}
 function imageParams(input, config) {
+  if (config.id === 'mj_imagine') return midjourney(input, config);
   const { ratio, resolution, quality, version, background, size, complexity, format } = input;
   check(['flare','sunburst'].includes(version) && ['auto','opaque','transparent'].includes(background)
     && ['auto','low','medium','high','xhigh','max'].includes(quality), '图片版本、背景或画质无效');
@@ -46,6 +66,9 @@ function imageParams(input, config) {
 export const generationModels = [
   ...['2.5','2.6'].map((v) => ({ id: 'gpt-image-' + v, name: 'GPT Image ' + v, image: true,
     ratios: imageRatios, resolutions: ['1K','2K','4K','auto'], modes: [{ name: v === '2.5' ? '多图融合 · 透明背景' : '位图 · SVG · GIF', max: 16 }] })),
+  { id: 'mj_imagine', name: 'Midjourney', image: true,
+    ratios: ['1:1','16:9','9:16','4:3','3:4','3:2','2:3','4:5','5:4','21:9'], resolutions: [],
+    modes: [{ id: 'MID_JOURNEY', name: 'MJ 写实', max: 4 }, { id: 'NIJI_JOURNEY', name: 'Niji 动漫', max: 4 }] },
   { id: 'muse-video', name: 'Muse Video', ratios: ['16:9', '9:16'], resolutions: ['720p'], min: 4, max: 30,
     modes: [{ name: '文生 / 单图参考', max: 1 }] },
   { id: 'grok-imagine-video-1.5-preview', name: 'Grok Video 3.5', ratios: ['16:9', '9:16', '1:1', '3:2', '2:3'],
@@ -92,7 +115,7 @@ export async function generationPayload(input, getMedia) {
   const config = modelFor(model);
   if (config?.audio) return audioPayload(input, config);
   const prompt = text(input.prompt);
-  const mode = config?.modes.find((m) => m.id === input.mode);
+  const mode = config?.modes.find((m) => m.id === (model === 'mj_imagine' ? input.mode ?? input.botType : input.mode));
   check(config && mode, '生成模型或生成模式无效');
   check(prompt && prompt.length <= 2000 && !/sk-[a-zA-Z0-9_-]{12,}/.test(prompt), '请填写 1 至 2000 字的画面描述，勿含密钥');
   const follow = model === kling && mode.id === 'shouweizhen';
@@ -335,7 +358,7 @@ export async function createGeneration({ folder, profile, getMedia, importResult
       duration = ratio = resolution = undefined;
     } else if (config.image) {
       duration = undefined;
-      ratio = payload.params.size || payload.params.aspect_ratio || 'auto';
+      ratio = payload.params.size || payload.params.aspect_ratio || payload.params.aspectRatio || 'auto';
       resolution = payload.params.resolution || format;
     }
     const job = { id, format, profileId: p.id, model, duration, ratio, resolution, state: 'sending', created: now(), progress: 0 };

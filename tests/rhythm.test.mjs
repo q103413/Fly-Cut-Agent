@@ -26,6 +26,27 @@ async function simulate(refDurations, durations, options = {}, models) {
     lockRhythm:true, limit:0, ...options }, get, null, noop, signal, models);
 }
 
+test('flexible scene cuts keep sub-12-frame tails with their take, but preserve intentional reference flashes', async () => {
+  const pool = [[0,.8],[.8,1.4],[1.4,2.4],[2.4,3.2],[3.2,3.8],[3.8,5]];
+  const plan = createPlanner({load:noop,describe:async m=>({
+    items:(m.type==='image'?[[0,60]]:pool).map(([start,end])=>({
+      start,end,brightness:.5,quality:.8,vec:[1],motion:m.type==='image'?0:.42,
+    })),
+  })});
+  const media = async id=>({id,type:id==='video'?'video':'image',sourceDuration:id==='video'?5:60});
+  const p=await plan({ids:['video','photo'],mode:0,choice:1,effect:'cut',limit:15,ratio:'9:16'},media,null,noop,signal);
+  assert.equal(p.clips[0].id,'video');
+  assert.ok(p.clips.every(c=>c.duration>=.48));
+  assert.equal(p.clips.filter(c=>c.id==='photo').length,1);
+  assert.equal(p.clips.filter(c=>c.id==='video').reduce((n,c)=>n+Math.round(25*c.duration),0),125);
+  for(let i=1;i<p.clips.length;i++) {
+    const a=p.clips[i-1],b=p.clips[i];
+    if(a.id===b.id) assert.ok(a.start+a.duration<=b.start+.0001);
+  }
+  const fixed=await simulate([.12,.16,.2],[1]);
+  assert.deepEqual(fixed.clips.map(c=>c.duration),[.12,.16,.2]);
+});
+
 test('all shipped references match their frame sheets, durations and output aspect', () => {
   for (const [i,item] of hits.entries()) {
     const frames = item.frames.reduce((a,b)=>a+b);

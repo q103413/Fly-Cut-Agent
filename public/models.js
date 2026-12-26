@@ -30,7 +30,7 @@ let modelProfiles = [];
 let localUsage, usageVersion = 0;
 function usageSummary() {
   const summary = $('usageSummary');
-  const selected = currentProfile();
+  const selected = Desk.manual() ? null : currentProfile();
   $('estimate').textContent = !selected ? '内置剪辑 · 0 点' : localUsage ?
     '预计 ' + ($('sendFrames').checked ? localUsage.weights.frames : localUsage.weights.text) + ' 本机测试点' :
     '外部模型 · 按服务商计费';
@@ -120,7 +120,7 @@ function planningNotice(planning) {
     );
   return '';
 }
-modelSelect.onchange = displaySelection;
+modelSelect.onchange = () => { displaySelection();sameCut.summary(); };
 $('modelSettings').hidden = publicDemo;
 if (!publicDemo) $('modelSettings').onclick = () => modelDialog(currentProfile()?.linked || modelSelect.value);
 dlg.addEventListener('close', () => {

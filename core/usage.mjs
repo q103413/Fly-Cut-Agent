@@ -9,7 +9,7 @@ import { suno, hailuo, doubao } from './audio.mjs';
 const weights = {
   text: 40, frames: 80,
   audio: { [suno]: 120, [hailuo]: 100, [doubao]: 20 },
-  images: { 'gpt-image-2.5': 50, 'gpt-image-2.6': 65 },
+  images: { 'gpt-image-2.5': 50, 'gpt-image-2.6': 65, mj_imagine: 65 },
   video: {
     'muse-video': { '720p': 21 },
     'grok-imagine-video-1.5-preview': { '480p': 15, '720p': 21 },
